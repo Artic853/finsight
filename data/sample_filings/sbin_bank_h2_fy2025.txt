@@ -1,0 +1,29 @@
+State Banking Corporation — H2 FY2025 Results Commentary (Synthetic Sample)
+Ticker: SBIN
+Period: Half-year ended March 31, 2026
+
+Note: Synthetic sample document created for testing; figures are illustrative.
+
+Results Overview
+
+State Banking Corporation reported half-year net profit of Rs 21,450 crore, up 8.4% over the corresponding period, on total income of Rs 92,300 crore. Net interest income grew 6.9% to Rs 44,780 crore. Domestic net interest margin compressed 18 basis points to 3.22%, reflecting deposit repricing and competitive pressure on lending yields in the corporate book.
+
+Return on assets was 1.04% and return on equity 17.2% for the half-year. The bank's operating expenses grew 10.3%, driven by wage revision provisions and technology investments, taking the cost-to-income ratio to 51.8%.
+
+Advances and Deposits
+
+Gross advances crossed Rs 38 lakh crore, growing 13.9% year-on-year. Growth was led by SME (18.2%), agriculture (15.4%), and retail personal loans (13.1%), of which express credit (unsecured personal loans to salaried customers) grew 10.6%. Corporate credit grew 12.3% with a strong pipeline in roads, renewable energy, and data centres. Domestic deposits grew 11.1%, with CASA ratio at 39.9%.
+
+Asset Quality and Provisions
+
+Gross NPA ratio improved to 2.02% from 2.24%, the lowest in over a decade. Net NPA was 0.51%. Provision coverage ratio including written-off accounts stood at 91.2%. Fresh slippages for the half-year were Rs 9,120 crore, with the slippage ratio at 0.55%. Restructured book remained modest at 0.4% of advances.
+
+The bank holds contingency provisions of Rs 26,000 crore not included in PCR, which management described as a buffer against emerging risks including unsecured retail and mid-corporate exposures.
+
+Capital and Subsidiaries
+
+CET-1 ratio stood at 11.3% and overall capital adequacy at 14.9%. The board approved a capital raise of up to Rs 25,000 crore through a mix of Tier-1 and Tier-2 instruments during FY2027. Insurance and asset-management subsidiaries reported combined profit growth of 19%.
+
+Outlook
+
+Management guided for credit growth of 13%–15% in FY2027, deposit growth of 11%–13%, and NIM stabilisation in the 3.15%–3.25% band as the deposit repricing cycle concludes. Key monitorables cited: global rate trajectory, deposit mobilisation costs, unsecured retail asset quality across the system, and the pace of corporate capex conversion from sanctions to disbursements.

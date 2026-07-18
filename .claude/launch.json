@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "finsight-dashboard",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "finsight.cli", "serve", "--port", "8047"],
+      "port": 8047
+    }
+  ]
+}

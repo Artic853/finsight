@@ -1,0 +1,29 @@
+GlobalTech Systems Inc. — Q4 2025 Earnings Report
+Ticker: GTECH
+Period: Quarter ended December 31, 2025
+
+Financial Highlights
+
+GlobalTech Systems reported Q4 revenue of $8.94 billion, up 7.8% year-over-year in constant currency, at the upper end of guidance. GAAP diluted EPS was $1.42, up 11% year-over-year. Operating margin was 21.3%, expanding 60 basis points sequentially on improved utilisation and pricing discipline.
+
+Free cash flow for the quarter was $2.1 billion, representing 118% of net income. The company ended the year with $9.4 billion in cash and investments and no net debt.
+
+Segment Performance
+
+Cloud and Infrastructure Services revenue grew 12.4% year-over-year, now contributing 38% of total revenue. AI and Data Services, the fastest-growing unit, grew 41% year-over-year from a smaller base and now represents 9% of revenue; the segment's order book more than doubled during 2025. Legacy application maintenance declined 4.2% as clients migrated workloads.
+
+By geography, the Americas grew 8.9%, Europe grew 5.1%, and Asia-Pacific grew 9.7%.
+
+Deal Momentum
+
+Total contract value (TCV) of new bookings was $13.2 billion for the quarter, a book-to-bill of 1.48. The company signed 27 large deals (TCV above $100 million), including two mega-deals in banking and insurance driven by vendor consolidation and AI-led transformation programmes.
+
+Headcount and Utilisation
+
+Headcount stood at 341,200, up 2.1% year-over-year. Attrition on a trailing twelve-month basis fell to 12.9% from 14.6%. Utilisation excluding trainees was 86.2%.
+
+Guidance and Risks
+
+For fiscal 2026, management guided revenue growth of 6.5%–8.5% in constant currency and operating margin of 21%–22%. The CFO cautioned: "Clients remain cautious on discretionary spend, and decision cycles on large transformation deals remain elongated. Pricing in commoditised infrastructure deals is competitive."
+
+Principal risks listed in the release: macroeconomic softness in Europe, wage inflation in key delivery markets, currency volatility, and execution risk in scaling the AI and Data Services unit while maintaining margins. The board declared a quarterly dividend of $0.55 per share and authorised an additional $3 billion share repurchase programme.

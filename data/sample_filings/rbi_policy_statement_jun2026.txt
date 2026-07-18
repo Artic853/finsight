@@ -1,0 +1,29 @@
+Monetary Policy Statement — Central Bank Policy Committee (Synthetic Sample)
+Ticker: NBFC
+Date: June 6, 2026
+
+Note: This is a synthetic sample document written for testing a research tool. It imitates the structure of a central bank policy statement and is not an actual publication.
+
+Policy Decision
+
+The Monetary Policy Committee (MPC) voted 5-1 to keep the policy repo rate unchanged at 5.50%. Consequently, the standing deposit facility (SDF) rate remains at 5.25% and the marginal standing facility (MSF) rate at 5.75%. The MPC retained its stance of "neutral", noting that it provides flexibility to respond to evolving growth-inflation dynamics in either direction.
+
+Assessment of Inflation
+
+Headline CPI inflation eased to 3.9% in April, remaining below the 4% midpoint of the target band for a second consecutive month, helped by a favourable base and continued softness in vegetable prices. Core inflation (excluding food and fuel) was steady at 3.6%. The Committee projects CPI inflation at 4.1% for FY2027, with quarterly projections of 3.8%, 4.0%, 4.3% and 4.4%, assuming a normal monsoon.
+
+Upside risks to inflation identified by the Committee include: volatility in global crude oil prices, weather-related disruptions to food supply, and the pass-through of elevated global shipping costs. The Committee judged these risks to be broadly balanced by softening global commodity prices.
+
+Assessment of Growth
+
+Real GDP growth for FY2027 is projected at 6.7%, with quarterly projections of 6.8%, 6.6%, 6.6% and 6.8%. Urban consumption is showing steady improvement, rural demand is strengthening on the back of a good rabi harvest, and government capital expenditure remains supportive. Private capex is recovering gradually, with capacity utilisation in manufacturing at 76.8%, above its long-period average.
+
+The external sector remains resilient. The current account deficit is expected to stay contained near 1.2% of GDP, and foreign exchange reserves stood at $692 billion as of end-May.
+
+Liquidity and Financial Conditions
+
+System liquidity remained in surplus through most of the inter-meeting period, with the weighted average call rate trading close to the policy rate. The Committee noted that transmission of past rate cuts to fresh loan rates is largely complete, while deposit rate transmission continues. Credit growth of scheduled commercial banks was 13.4% year-on-year. The Committee flagged the rapid growth of unsecured retail credit at non-bank lenders (NBFCs) as an area warranting continued supervisory attention, and reiterated that boards of NBFCs should strengthen underwriting standards and monitor concentration risk in their loan books.
+
+Forward Guidance
+
+The Committee stated it will remain "watchful and data-dependent", and that durable alignment of headline inflation with the 4% target, together with a sustained growth recovery, would shape the future course of policy. The next MPC meeting is scheduled for August 4-6, 2026.

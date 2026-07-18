@@ -1,0 +1,12 @@
+anthropic>=0.60
+pypdf>=5.0
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.7
+
+# dev
+pytest>=8.0
+
+# optional extras — uncomment to enable
+# sentence-transformers>=3.0   # dense embeddings for hybrid retrieval
+# aiokafka>=0.11               # consume ticks from Kafka/Redpanda

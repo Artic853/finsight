@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FinSight — Market Intelligence</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0e1116; --panel: #171c24; --border: #262d38;
+    --text: #e6e9ee; --muted: #8b95a5; --accent: #4fa3ff;
+    --up: #35c48d; --down: #ef6a6a; --warn: #f0b45a;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text);
+         font: 14px/1.5 "Segoe UI", system-ui, sans-serif; padding: 20px; }
+  h1 { font-size: 20px; margin-bottom: 2px; }
+  .sub { color: var(--muted); margin-bottom: 18px; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border);
+           border-radius: 10px; padding: 16px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em;
+              color: var(--muted); margin-bottom: 12px; }
+  .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 16px; }
+  .stat .v { font-size: 22px; font-weight: 600; }
+  .stat .l { font-size: 12px; color: var(--muted); }
+  select, input, button, textarea {
+    background: #0e1319; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 10px; font: inherit; }
+  button { cursor: pointer; border-color: var(--accent); color: var(--accent); }
+  button:hover { background: rgba(79,163,255,.12); }
+  canvas { width: 100%; height: 260px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; }
+  .kind-price_spike { color: var(--down); }
+  .kind-volume_spike { color: var(--warn); }
+  .sev { padding: 1px 7px; border-radius: 9px; font-size: 11px; }
+  .sev-medium { background: rgba(79,163,255,.15); color: var(--accent); }
+  .sev-high { background: rgba(240,180,90,.15); color: var(--warn); }
+  .sev-critical { background: rgba(239,106,106,.18); color: var(--down); }
+  #answer { white-space: pre-wrap; margin-top: 12px; font-size: 13px;
+            max-height: 320px; overflow-y: auto; color: #cfd6e0; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .row input { flex: 1; }
+  .explain-btn { font-size: 12px; padding: 3px 8px; }
+  #explanation { white-space: pre-wrap; font-size: 12.5px; color: #cfd6e0;
+                 margin-top: 10px; max-height: 220px; overflow-y: auto; }
+</style>
+</head>
+<body>
+<h1>FinSight</h1>
+<div class="sub">RAG-grounded research &middot; real-time tick stream &middot; anomaly detection</div>
+
+<div class="stats panel" id="stats"></div>
+
+<div class="grid">
+  <div class="panel">
+    <h2>Live price — <select id="symbol"></select></h2>
+    <canvas id="chart" width="900" height="260"></canvas>
+  </div>
+
+  <div class="panel">
+    <h2>Ask the filings</h2>
+    <div class="row">
+      <input id="question" placeholder="e.g. What was ACME's net interest margin?">
+      <button onclick="ask()">Ask</button>
+    </div>
+    <div id="answer"></div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:16px">
+  <h2>Anomaly alerts</h2>
+  <table>
+    <thead><tr><th>Time</th><th>Symbol</th><th>Kind</th><th>Severity</th><th>Value</th><th>z-score</th><th>Price</th><th></th></tr></thead>
+    <tbody id="anomalies"></tbody>
+  </table>
+  <div id="explanation"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let currentSymbol = null;
+let latestAnomalies = [];
+
+async function j(url, opts) { const r = await fetch(url, opts); return r.json(); }
+
+async function refreshStats() {
+  const s = await j('/api/stats');
+  $('stats').innerHTML = [
+    ['Ticks processed', s.ticks_processed.toLocaleString()],
+    ['Throughput', s.throughput_per_sec.toLocaleString() + ' /s'],
+    ['Anomalies', s.anomalies_found],
+    ['Uptime', s.uptime_sec + 's'],
+    ['Retrieval', s.retrieval_mode],
+  ].map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  if (!currentSymbol) {
+    currentSymbol = s.symbols[0];
+    $('symbol').innerHTML = s.symbols.map(x => `<option>${x}</option>`).join('');
+    $('symbol').onchange = () => { currentSymbol = $('symbol').value; };
+  }
+}
+
+function drawChart(ticks) {
+  const c = $('chart'), ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (ticks.length < 2) return;
+  const prices = ticks.map(t => t.price);
+  const lo = Math.min(...prices), hi = Math.max(...prices), pad = (hi - lo) * 0.1 || 1;
+  const x = i => 40 + i / (ticks.length - 1) * (c.width - 50);
+  const y = p => 10 + (1 - (p - lo + pad) / (hi - lo + 2 * pad)) * (c.height - 30);
+  ctx.strokeStyle = '#262d38';
+  ctx.fillStyle = '#8b95a5'; ctx.font = '11px sans-serif';
+  for (let g = 0; g <= 3; g++) {
+    const py = 10 + g * (c.height - 30) / 3;
+    ctx.beginPath(); ctx.moveTo(40, py); ctx.lineTo(c.width - 10, py); ctx.stroke();
+    const val = hi + pad - (g / 3) * (hi - lo + 2 * pad);
+    ctx.fillText(val.toFixed(1), 2, py + 4);
+  }
+  ctx.strokeStyle = prices.at(-1) >= prices[0] ? '#35c48d' : '#ef6a6a';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ticks.forEach((t, i) => i ? ctx.lineTo(x(i), y(t.price)) : ctx.moveTo(x(i), y(t.price)));
+  ctx.stroke();
+
+  // anomaly markers for the visible window
+  const t0 = ticks[0].ts, t1 = ticks.at(-1).ts;
+  const colors = { medium: '#4fa3ff', high: '#f0b45a', critical: '#ef6a6a' };
+  latestAnomalies
+    .filter(a => a.symbol === currentSymbol && a.ts >= t0 && a.ts <= t1)
+    .forEach(a => {
+      // nearest tick index by timestamp
+      let lo = 0, hi = ticks.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; (ticks[m].ts < a.ts) ? lo = m : hi = m; }
+      const i = (a.ts - ticks[lo].ts <= ticks[hi].ts - a.ts) ? lo : hi;
+      ctx.beginPath();
+      ctx.arc(x(i), y(ticks[i].price), 4, 0, Math.PI * 2);
+      ctx.fillStyle = colors[a.severity] || colors.medium;
+      ctx.fill();
+    });
+}
+
+async function refreshChart() {
+  if (!currentSymbol) return;
+  drawChart(await j('/api/ticks/' + currentSymbol));
+}
+
+async function refreshAnomalies() {
+  const rows = await j('/api/anomalies');
+  latestAnomalies = rows;
+  $('anomalies').innerHTML = rows.map(a => `
+    <tr>
+      <td>${new Date(a.ts * 1000).toLocaleTimeString()}</td>
+      <td>${a.symbol}</td>
+      <td class="kind-${a.kind}">${a.kind.replace('_', ' ')}</td>
+      <td><span class="sev sev-${a.severity || 'medium'}">${a.severity || 'medium'}</span></td>
+      <td>${a.kind === 'price_spike' ? a.value.toFixed(3) + '%' : a.value.toLocaleString()}</td>
+      <td>${a.zscore}</td>
+      <td>${a.price}</td>
+      <td><button class="explain-btn" onclick="explain(${a.id})">explain</button></td>
+    </tr>`).join('');
+}
+
+async function explain(id) {
+  $('explanation').textContent = 'Retrieving filing context and generating explanation…';
+  const r = await j(`/api/anomalies/${id}/explain`, { method: 'POST' });
+  $('explanation').textContent = r.explanation;
+}
+
+async function ask() {
+  const q = $('question').value.trim();
+  if (!q) return;
+  $('answer').textContent = 'Retrieving and answering…';
+  const r = await j('/api/ask', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question: q }),
+  });
+  let text = r.answer;
+  if (r.citations?.length) {
+    text += '\n\nSources:\n' + r.citations.map(c =>
+      `  [${c.index}] ${c.doc_title}: "${c.cited_text.slice(0, 140)}"`).join('\n');
+  }
+  $('answer').textContent = text;
+}
+$('question').addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+
+refreshStats(); refreshAnomalies();
+setInterval(refreshStats, 2000);
+setInterval(refreshChart, 1000);
+setInterval(refreshAnomalies, 3000);
+</script>
+</body>
+</html>
