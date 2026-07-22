@@ -28,6 +28,8 @@ Plus: a **retrieval-accuracy eval harness** (recall@k / MRR over synthetic queri
                     CLI · FastAPI dashboard
 ```
 
+> A structured walkthrough of the engineering decisions and measured outcomes is in [PROJECT_SUMMARY.md](PROJECT_SUMMARY.md).
+
 ## Quick start
 
 ```bash
