@@ -1,0 +1,14 @@
+{
+  "queries": 61,
+  "recall_at_1": 0.7049180327868853,
+  "recall_at_3": 0.8852459016393442,
+  "recall_at_5": 0.9508196721311475,
+  "mrr": 0.798087431693989,
+  "documents": 54,
+  "chunks": 61,
+  "retrieval_mode": "BM25",
+  "measured_at": "2026-08-13T20:55:18+00:00",
+  "host": "Linux x86_64, Python 3.11.15",
+  "reproduce": "python scripts/generate_corpus.py --count 50 && python scripts/eval_at_scale.py",
+  "source": "scripts/eval_at_scale.py"
+}

@@ -2,193 +2,947 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>FinSight — Market Intelligence</title>
+<title>FinSight — cited filing Q&A + live anomaly detection</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="RAG over financial filings with verifiable citations, plus a live simulated tick stream with rolling z-score anomaly detection.">
 <style>
-  :root {
-    --bg: #0e1116; --panel: #171c24; --border: #262d38;
-    --text: #e6e9ee; --muted: #8b95a5; --accent: #4fa3ff;
-    --up: #35c48d; --down: #ef6a6a; --warn: #f0b45a;
+  .viz-root {
+    color-scheme: light;
+    --surface-0:      #ffffff;
+    --surface-1:      #fcfcfb;
+    --surface-2:      #f0efec;
+    --border:         #e2e1dc;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #86847d;
+    --series-1:       #2a78d6;
+    --series-2:       #eb6834;
+    --series-3:       #1baf7a;
+    --series-4:       #eda100;
+    --series-5:       #e87ba4;
+    --good:           #008300;
+    --warning:        #eda100;
+    --critical:       #e34948;
   }
-  * { box-sizing: border-box; margin: 0; }
-  body { background: var(--bg); color: var(--text);
-         font: 14px/1.5 "Segoe UI", system-ui, sans-serif; padding: 20px; }
-  h1 { font-size: 20px; margin-bottom: 2px; }
-  .sub { color: var(--muted); margin-bottom: 18px; font-size: 13px; }
-  .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
-  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--border);
-           border-radius: 10px; padding: 16px; }
-  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em;
-              color: var(--muted); margin-bottom: 12px; }
-  .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 16px; }
-  .stat .v { font-size: 22px; font-weight: 600; }
-  .stat .l { font-size: 12px; color: var(--muted); }
-  select, input, button, textarea {
-    background: #0e1319; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 7px 10px; font: inherit; }
-  button { cursor: pointer; border-color: var(--accent); color: var(--accent); }
-  button:hover { background: rgba(79,163,255,.12); }
-  canvas { width: 100%; height: 260px; }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-0: #121211; --surface-1: #1a1a19; --surface-2: #262624;
+      --border: #383835;
+      --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #8f8e85;
+      --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+      --series-4: #c98500; --series-5: #d55181;
+      --good: #008300; --warning: #c98500; --critical: #e66767;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-0: #121211; --surface-1: #1a1a19; --surface-2: #262624;
+    --border: #383835;
+    --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #8f8e85;
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+    --series-4: #c98500; --series-5: #d55181;
+    --good: #008300; --warning: #c98500; --critical: #e66767;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--surface-0);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .viz-root {
+    background: var(--surface-0);
+    color: var(--text-primary);
+    min-height: 100vh;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  .mono, .num, table td, .tick-val {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- header ---------- */
+  header.top {
+    display: flex; flex-wrap: wrap; gap: 16px;
+    align-items: flex-start; justify-content: space-between;
+    padding-bottom: 20px; margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .brand p { margin: 0; color: var(--text-secondary); font-size: 13.5px; max-width: 48ch; }
+  .head-right { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    justify-content: flex-end; margin-left: auto; }
+  .links { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  .links a { color: var(--text-secondary); text-decoration: none; border-bottom: 1px solid var(--border); }
+  .links a:hover { color: var(--text-primary); border-bottom-color: var(--text-muted); }
+  .links .dot { color: var(--text-muted); }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--border); background: var(--surface-1);
+    border-radius: 999px; padding: 4px 11px; font-size: 12.5px;
+    color: var(--text-secondary); white-space: nowrap;
+  }
+  .badge b { color: var(--text-primary); font-weight: 600; }
+  .chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+
+  button, select, input, textarea { font: inherit; color: var(--text-primary); }
+  button {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 12px; cursor: pointer; color: var(--text-primary);
+  }
+  button:hover { background: var(--surface-2); }
+  button.primary { background: var(--series-1); border-color: var(--series-1); color: #fff; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.06); }
+  button.small { padding: 3px 9px; font-size: 12.5px; border-radius: 6px; }
+  :is(a, button, select, input, [tabindex]):focus-visible {
+    outline: 2px solid var(--series-1); outline-offset: 2px;
+  }
+
+  /* ---------- cards ---------- */
+  .card {
+    border: 1px solid var(--border); background: var(--surface-1);
+    border-radius: 12px; padding: 20px; margin-bottom: 16px;
+  }
+  .card h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--text-muted); margin: 0 0 4px; font-weight: 600;
+  }
+  .card .card-note { color: var(--text-muted); font-size: 12.5px; margin: 0 0 14px; }
+  .card-head > div:first-child { flex: 1 1 320px; min-width: 0; }
+  .card-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; justify-content: space-between; }
+  .grid { display: grid; gap: 16px; }
+  @media (min-width: 900px) { .grid.cols-2 { grid-template-columns: 2fr 1fr; } }
+
+  /* ---------- hero Q&A ---------- */
+  .hero { border-color: var(--border); }
+  .hero h2 { font-size: 12px; }
+  .hero .ask-title { font-size: 19px; color: var(--text-primary); margin: 2px 0 6px; font-weight: 650; text-transform: none; letter-spacing: 0; }
+  .ask-row { display: flex; gap: 8px; margin: 14px 0 10px; flex-wrap: wrap; }
+  .ask-row input {
+    flex: 1 1 260px; min-width: 0; background: var(--surface-0);
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  }
+  .ask-row input::placeholder { color: var(--text-muted); }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .examples .lbl { color: var(--text-muted); font-size: 12.5px; }
+  .examples button {
+    font-size: 12.5px; padding: 5px 10px; border-radius: 999px;
+    color: var(--text-secondary); text-align: left;
+  }
+  .answer-block { margin-top: 18px; }
+  .answer-note {
+    font-size: 12.5px; color: var(--text-secondary); background: var(--surface-2);
+    border-radius: 8px; padding: 9px 12px; margin-bottom: 12px;
+  }
+  .answer-body { white-space: pre-wrap; font-size: 15px; line-height: 1.65; color: var(--text-primary); }
+  .cite-marker {
+    display: inline-block; min-width: 20px; padding: 0 5px; margin: 0 2px;
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; line-height: 17px;
+    vertical-align: 2px; text-align: center;
+    border: 1px solid var(--series-1); color: var(--series-1);
+    background: transparent; border-radius: 5px; cursor: pointer; font-weight: 700;
+  }
+  .cite-marker:hover { background: var(--series-1); color: #fff; }
+  .cites { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; }
+  h3.cites-title {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--text-muted); margin: 20px 0 0; font-weight: 600;
+  }
+  .cites li {
+    border: 1px solid var(--border); border-left: 3px solid var(--series-1);
+    border-radius: 8px; background: var(--surface-0); padding: 12px 14px;
+  }
+  .cites li.flash { border-color: var(--series-1); background: var(--surface-2); }
+  .cite-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; flex-wrap: wrap; }
+  .cite-n {
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; font-weight: 700;
+    color: #fff; background: var(--series-1); border-radius: 5px; padding: 1px 6px;
+  }
+  .cite-doc { font-size: 12.5px; color: var(--text-secondary); word-break: break-word; }
+  .cite-quote {
+    margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--text-primary);
+    quotes: "\201C" "\201D";
+  }
+  .cite-quote::before { content: open-quote; color: var(--text-muted); }
+  .cite-quote::after { content: close-quote; color: var(--text-muted); }
+
+  /* ---------- stat tiles ---------- */
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 720px) { .tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .tile { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface-0); }
+  .tile .v {
+    font-size: 24px; font-weight: 650; letter-spacing: -0.01em;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .tile .l { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .tile .s { font-size: 11.5px; color: var(--text-muted); margin-top: 6px; }
+
+  /* ---------- charts ---------- */
+  .chart-wrap { position: relative; margin-top: 8px; }
+  svg { display: block; width: 100%; }
+  .tooltip {
+    position: absolute; pointer-events: none; z-index: 5;
+    background: var(--surface-0); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 12.5px; box-shadow: 0 2px 10px rgba(0,0,0,.12);
+    min-width: 128px;
+  }
+  .tooltip .t-row { display: flex; justify-content: space-between; gap: 12px; }
+  .tooltip .t-k { color: var(--text-muted); }
+  .tooltip .t-v { font-family: ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12.5px; color: var(--text-secondary); }
+  .legend span.k { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* ---------- tables ---------- */
+  .table-scroll { overflow-x: auto; position: relative; margin-top: 12px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 500; }
-  .kind-price_spike { color: var(--down); }
-  .kind-volume_spike { color: var(--warn); }
-  .sev { padding: 1px 7px; border-radius: 9px; font-size: 11px; }
-  .sev-medium { background: rgba(79,163,255,.15); color: var(--accent); }
-  .sev-high { background: rgba(240,180,90,.15); color: var(--warn); }
-  .sev-critical { background: rgba(239,106,106,.18); color: var(--down); }
-  #answer { white-space: pre-wrap; margin-top: 12px; font-size: 13px;
-            max-height: 320px; overflow-y: auto; color: #cfd6e0; }
-  .row { display: flex; gap: 8px; margin-bottom: 8px; }
-  .row input { flex: 1; }
-  .explain-btn { font-size: 12px; padding: 3px 8px; }
-  #explanation { white-space: pre-wrap; font-size: 12.5px; color: #cfd6e0;
-                 margin-top: 10px; max-height: 220px; overflow-y: auto; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { color: var(--text-muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  td { color: var(--text-secondary); }
+  td.strong { color: var(--text-primary); }
+  tbody tr:last-child td { border-bottom: none; }
+  .sev {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+    padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text-secondary); white-space: nowrap;
+  }
+  .sev .chip-dot { width: 7px; height: 7px; }
+  .sev-critical { color: var(--critical); border-color: var(--critical); }
+  .sev-high { color: var(--warning); border-color: var(--warning); }
+  .empty { color: var(--text-muted); font-size: 13px; padding: 14px 0; }
+
+  /* ---------- explanation panel ---------- */
+  .explain-panel { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 14px; }
+
+  footer.bot {
+    border-top: 1px solid var(--border); margin-top: 8px; padding: 18px 0 32px;
+    color: var(--text-muted); font-size: 12.5px;
+  }
+  footer.bot p { margin: 0 0 6px; }
+  footer.bot a { color: var(--text-secondary); }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  }
+  @media (max-width: 480px) {
+    .wrap { padding: 16px; }
+    .card { padding: 16px; }
+    .brand h1 { font-size: 20px; }
+    .tile .v { font-size: 20px; }
+    .head-right { justify-content: flex-start; }
+  }
 </style>
 </head>
 <body>
-<h1>FinSight</h1>
-<div class="sub">RAG-grounded research &middot; real-time tick stream &middot; anomaly detection</div>
+<div class="viz-root">
+<div class="wrap">
 
-<div class="stats panel" id="stats"></div>
-
-<div class="grid">
-  <div class="panel">
-    <h2>Live price — <select id="symbol"></select></h2>
-    <canvas id="chart" width="900" height="260"></canvas>
-  </div>
-
-  <div class="panel">
-    <h2>Ask the filings</h2>
-    <div class="row">
-      <input id="question" placeholder="e.g. What was ACME's net interest margin?">
-      <button onclick="ask()">Ask</button>
+  <header class="top">
+    <div class="brand">
+      <h1>FinSight</h1>
+      <p>Cited Q&amp;A over financial filings, plus a live simulated tick stream with rolling z-score anomaly detection.</p>
     </div>
-    <div id="answer"></div>
-  </div>
-</div>
+    <div class="head-right">
+      <span class="badge" id="mode-badge" hidden><span class="chip-dot" id="mode-dot"></span><b id="mode-label">…</b></span>
+      <span class="badge" id="usage-badge" hidden>Visitors <b id="usage-count">0</b></span>
+      <button id="theme-toggle" class="small" aria-label="Toggle colour theme">Dark</button>
+      <span class="links">
+        <a href="https://github.com/Artic853/finsight" rel="noopener">GitHub repo</a>
+        <span class="dot">·</span>
+        <a href="https://artic853.github.io" rel="noopener">All projects</a>
+      </span>
+    </div>
+  </header>
 
-<div class="panel" style="margin-top:16px">
-  <h2>Anomaly alerts</h2>
-  <table>
-    <thead><tr><th>Time</th><th>Symbol</th><th>Kind</th><th>Severity</th><th>Value</th><th>z-score</th><th>Price</th><th></th></tr></thead>
-    <tbody id="anomalies"></tbody>
-  </table>
-  <div id="explanation"></div>
+  <!-- ================= HERO: cited Q&A ================= -->
+  <section class="card hero" aria-labelledby="ask-h">
+    <h2>Retrieval-augmented Q&amp;A</h2>
+    <p class="ask-title" id="ask-h">Ask the filings</p>
+    <p class="card-note" id="corpus-note">Loading corpus…</p>
+
+    <div class="ask-row">
+      <label class="sr-only" for="question">Your question</label>
+      <input id="question" placeholder="e.g. What was ACME Bank's net interest margin?" autocomplete="off">
+      <button class="primary" id="ask-btn">Ask</button>
+    </div>
+    <div class="examples" id="examples"><span class="lbl">Try:</span></div>
+
+    <div class="answer-block" id="answer-block" hidden>
+      <div class="answer-note" id="answer-note" hidden></div>
+      <div class="answer-body" id="answer-body"></div>
+      <h3 class="cites-title" id="cites-h" hidden>Citations — exact spans from the filings</h3>
+      <ol class="cites" id="cites"></ol>
+    </div>
+  </section>
+
+  <!-- ================= retrieval accuracy ================= -->
+  <section class="card" aria-labelledby="eval-h">
+    <div class="card-head">
+      <div>
+        <h2 id="eval-h">Retrieval accuracy</h2>
+        <p class="card-note">Measured by <span class="mono">finsight/rag/evaluate.py</span> — synthetic queries built from the corpus itself (a sampled sentence with 40% word dropout); a hit means the source chunk came back in the top-k.</p>
+      </div>
+      <button class="small" id="eval-table-btn" aria-expanded="false">Table</button>
+    </div>
+    <div class="tiles four" id="eval-tiles"></div>
+    <div class="chart-wrap" id="eval-chart-wrap">
+      <svg id="eval-chart" role="img" aria-label="Recall at k by corpus"></svg>
+      <div class="tooltip" id="eval-tip" hidden></div>
+    </div>
+    <div class="legend" id="eval-legend"></div>
+    <div class="table-scroll" id="eval-table" hidden></div>
+  </section>
+
+  <!-- ================= stream ================= -->
+  <div class="grid cols-2">
+    <section class="card" aria-labelledby="chart-h">
+      <div class="card-head">
+        <div>
+          <h2 id="chart-h">Live price — <span class="mono" id="sym-label"></span></h2>
+          <p class="card-note">Simulated ticks (geometric Brownian motion, in-process). Not a live exchange feed.</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <label class="sr-only" for="symbol">Symbol</label>
+          <select id="symbol" class="small" style="padding:5px 8px;border-radius:6px;background:var(--surface-0);border:1px solid var(--border)"></select>
+          <button class="small" id="tick-table-btn" aria-expanded="false">Table</button>
+        </div>
+      </div>
+      <div class="chart-wrap" id="tick-chart-wrap">
+        <svg id="tick-chart" role="img" aria-label="Recent simulated price ticks"></svg>
+        <div class="tooltip" id="tick-tip" hidden></div>
+      </div>
+      <div class="legend" id="tick-legend"></div>
+      <div class="table-scroll" id="tick-table" hidden></div>
+    </section>
+
+    <section class="card" aria-labelledby="stream-h">
+      <h2 id="stream-h">Stream throughput</h2>
+      <p class="card-note" id="stream-note">Measured on this container.</p>
+      <div class="tiles" id="stream-tiles"></div>
+      <p class="card-note" id="bench-note" style="margin-top:12px"></p>
+    </section>
+  </div>
+
+  <!-- ================= anomalies ================= -->
+  <section class="card" aria-labelledby="anom-h">
+    <div class="card-head">
+      <div>
+        <h2 id="anom-h">Anomaly feed</h2>
+        <p class="card-note" id="anom-note">Rolling z-score detectors on per-symbol returns and log-volume.</p>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>
+          <th scope="col">Time</th><th scope="col">Symbol</th><th scope="col">Kind</th>
+          <th scope="col">Severity</th><th scope="col">Value</th><th scope="col">z-score</th>
+          <th scope="col">Price</th><th scope="col"><span class="sr-only">Explain</span></th>
+        </tr></thead>
+        <tbody id="anomalies"></tbody>
+      </table>
+    </div>
+    <p class="card-note" id="anom-count" style="margin-top:10px"></p>
+    <p class="empty" id="anom-empty">Waiting for the first anomaly — the simulator injects shocks at random, usually within a minute of boot.</p>
+    <div class="explain-panel" id="explain-panel" hidden>
+      <h2 id="explain-h">Filing-grounded explanation</h2>
+      <div class="answer-note" id="explain-note" hidden></div>
+      <div class="answer-body" id="explain-body"></div>
+      <ol class="cites" id="explain-cites"></ol>
+    </div>
+  </section>
+
+  <footer class="bot">
+    <p><b>Simulated data.</b> Market ticks are generated in-process by <span class="mono">finsight/stream/producer.py</span>; the bundled filings are synthetic documents modelled on real earnings releases and policy statements.</p>
+    <p>Retrieval accuracy computed by <span class="mono">finsight/rag/evaluate.py</span>; at-scale figures read from <span class="mono">data/eval_at_scale.json</span>. Throughput measured by <span class="mono">finsight/stream/bench.py</span> on the host serving this page. Visitor and feature counts are real values from <span class="mono">/api/usage</span> and reset if the host's disk is ephemeral.</p>
+    <p id="events-line"></p>
+  </footer>
+
+</div>
 </div>
 
 <script>
-const $ = id => document.getElementById(id);
-let currentSymbol = null;
-let latestAnomalies = [];
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var META = null, SYMBOL = null, ANOMALIES = [], TICKS = [], EVAL_ROWS = [];
+  var ANOM_LIMIT = 12, TICK_WINDOW = 1500;
+  // Hovering pauses the 1.5s chart redraw so the crosshair does not vanish
+  // from under the pointer mid-read.
+  var HOVER_TICK = false;
 
-async function j(url, opts) { const r = await fetch(url, opts); return r.json(); }
-
-async function refreshStats() {
-  const s = await j('/api/stats');
-  $('stats').innerHTML = [
-    ['Ticks processed', s.ticks_processed.toLocaleString()],
-    ['Throughput', s.throughput_per_sec.toLocaleString() + ' /s'],
-    ['Anomalies', s.anomalies_found],
-    ['Uptime', s.uptime_sec + 's'],
-    ['Retrieval', s.retrieval_mode],
-  ].map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
-  if (!currentSymbol) {
-    currentSymbol = s.symbols[0];
-    $('symbol').innerHTML = s.symbols.map(x => `<option>${x}</option>`).join('');
-    $('symbol').onchange = () => { currentSymbol = $('symbol').value; };
-  }
-}
-
-function drawChart(ticks) {
-  const c = $('chart'), ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, c.width, c.height);
-  if (ticks.length < 2) return;
-  const prices = ticks.map(t => t.price);
-  const lo = Math.min(...prices), hi = Math.max(...prices), pad = (hi - lo) * 0.1 || 1;
-  const x = i => 40 + i / (ticks.length - 1) * (c.width - 50);
-  const y = p => 10 + (1 - (p - lo + pad) / (hi - lo + 2 * pad)) * (c.height - 30);
-  ctx.strokeStyle = '#262d38';
-  ctx.fillStyle = '#8b95a5'; ctx.font = '11px sans-serif';
-  for (let g = 0; g <= 3; g++) {
-    const py = 10 + g * (c.height - 30) / 3;
-    ctx.beginPath(); ctx.moveTo(40, py); ctx.lineTo(c.width - 10, py); ctx.stroke();
-    const val = hi + pad - (g / 3) * (hi - lo + 2 * pad);
-    ctx.fillText(val.toFixed(1), 2, py + 4);
-  }
-  ctx.strokeStyle = prices.at(-1) >= prices[0] ? '#35c48d' : '#ef6a6a';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ticks.forEach((t, i) => i ? ctx.lineTo(x(i), y(t.price)) : ctx.moveTo(x(i), y(t.price)));
-  ctx.stroke();
-
-  // anomaly markers for the visible window
-  const t0 = ticks[0].ts, t1 = ticks.at(-1).ts;
-  const colors = { medium: '#4fa3ff', high: '#f0b45a', critical: '#ef6a6a' };
-  latestAnomalies
-    .filter(a => a.symbol === currentSymbol && a.ts >= t0 && a.ts <= t1)
-    .forEach(a => {
-      // nearest tick index by timestamp
-      let lo = 0, hi = ticks.length - 1;
-      while (hi - lo > 1) { const m = (lo + hi) >> 1; (ticks[m].ts < a.ts) ? lo = m : hi = m; }
-      const i = (a.ts - ticks[lo].ts <= ticks[hi].ts - a.ts) ? lo : hi;
-      ctx.beginPath();
-      ctx.arc(x(i), y(ticks[i].price), 4, 0, Math.PI * 2);
-      ctx.fillStyle = colors[a.severity] || colors.medium;
-      ctx.fill();
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
-}
-
-async function refreshChart() {
-  if (!currentSymbol) return;
-  drawChart(await j('/api/ticks/' + currentSymbol));
-}
-
-async function refreshAnomalies() {
-  const rows = await j('/api/anomalies');
-  latestAnomalies = rows;
-  $('anomalies').innerHTML = rows.map(a => `
-    <tr>
-      <td>${new Date(a.ts * 1000).toLocaleTimeString()}</td>
-      <td>${a.symbol}</td>
-      <td class="kind-${a.kind}">${a.kind.replace('_', ' ')}</td>
-      <td><span class="sev sev-${a.severity || 'medium'}">${a.severity || 'medium'}</span></td>
-      <td>${a.kind === 'price_spike' ? a.value.toFixed(3) + '%' : a.value.toLocaleString()}</td>
-      <td>${a.zscore}</td>
-      <td>${a.price}</td>
-      <td><button class="explain-btn" onclick="explain(${a.id})">explain</button></td>
-    </tr>`).join('');
-}
-
-async function explain(id) {
-  $('explanation').textContent = 'Retrieving filing context and generating explanation…';
-  const r = await j(`/api/anomalies/${id}/explain`, { method: 'POST' });
-  $('explanation').textContent = r.explanation;
-}
-
-async function ask() {
-  const q = $('question').value.trim();
-  if (!q) return;
-  $('answer').textContent = 'Retrieving and answering…';
-  const r = await j('/api/ask', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question: q }),
-  });
-  let text = r.answer;
-  if (r.citations?.length) {
-    text += '\n\nSources:\n' + r.citations.map(c =>
-      `  [${c.index}] ${c.doc_title}: "${c.cited_text.slice(0, 140)}"`).join('\n');
   }
-  $('answer').textContent = text;
-}
-$('question').addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+  function j(url, opts) {
+    return fetch(url, opts).then(function (r) {
+      if (!r.ok) throw new Error(url + " -> " + r.status);
+      return r.json();
+    });
+  }
+  function pct(x) { return (x * 100).toFixed(1) + "%"; }
+  function num(x) { return Number(x).toLocaleString(); }
+  function css(name) {
+    return getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+  }
 
-refreshStats(); refreshAnomalies();
-setInterval(refreshStats, 2000);
-setInterval(refreshChart, 1000);
-setInterval(refreshAnomalies, 3000);
+  /* ---------------- theme ---------------- */
+  var root = document.documentElement;
+  function prefersDark() { return window.matchMedia("(prefers-color-scheme: dark)").matches; }
+  function currentDark() {
+    var t = root.getAttribute("data-theme");
+    return t ? t === "dark" : prefersDark();
+  }
+  function syncThemeButton() {
+    $("theme-toggle").textContent = currentDark() ? "Light" : "Dark";
+    $("theme-toggle").setAttribute("aria-pressed", String(currentDark()));
+  }
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem("finsight_theme"); } catch (e) {}
+  if (savedTheme) root.setAttribute("data-theme", savedTheme);
+  syncThemeButton();
+  $("theme-toggle").addEventListener("click", function () {
+    var next = currentDark() ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("finsight_theme", next); } catch (e) {}
+    syncThemeButton();
+    drawTicks(); drawEval();
+  });
+
+  /* ---------------- usage counter (real) ---------------- */
+  var visitorId = null;
+  try {
+    visitorId = localStorage.getItem("visitor_id");
+    if (!visitorId) {
+      visitorId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+      localStorage.setItem("visitor_id", visitorId);
+    }
+  } catch (e) { visitorId = null; }
+
+  function renderUsage(d) {
+    if (!d) return;
+    $("usage-count").textContent = num(d.unique_visitors);
+    $("usage-badge").hidden = false;
+    var ev = d.events || {};
+    var parts = [];
+    if (ev.question_asked) parts.push(num(ev.question_asked) + " questions asked");
+    if (ev.anomaly_explained) parts.push(num(ev.anomaly_explained) + " anomalies explained");
+    $("events-line").textContent = parts.length
+      ? "Since first boot: " + parts.join(" · ") + " (real counts)." : "";
+  }
+  if (visitorId) {
+    fetch("/api/usage/visit", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visitor_id: visitorId })
+    }).then(function (r) { return r.json(); })
+      .then(renderUsage)
+      .catch(function () { $("usage-badge").hidden = true; });
+  }
+  function refreshUsage() { j("/api/usage").then(renderUsage).catch(function () {}); }
+
+  function askHeaders() {
+    var h = { "Content-Type": "application/json" };
+    if (visitorId) h["X-Visitor-Id"] = visitorId;
+    return h;
+  }
+
+  /* ---------------- meta ---------------- */
+  function applyMeta(m) {
+    META = m;
+    var am = m.answer_mode;
+    $("mode-badge").hidden = false;
+    $("mode-dot").style.background = am.enabled ? css("--good") : css("--series-4");
+    $("mode-label").textContent = am.enabled ? "Claude-grounded answers" : "Extractive fallback";
+    $("mode-badge").title = am.enabled
+      ? "ANTHROPIC_API_KEY is configured; citations come from the Anthropic citations API."
+      : "No API key configured on this host — answers are verbatim retrieved passages.";
+    if (!am.enabled) {
+      $("mode-badge").insertAdjacentHTML("beforeend",
+        '<span style="color:var(--text-muted)"> · no API key</span>');
+    }
+
+    var c = m.corpus;
+    $("corpus-note").innerHTML =
+      esc(c.documents) + " filings · " + esc(c.chunks) + " chunks · retrieval: " +
+      esc(m.retrieval_mode) + " · top-k " + esc(c.top_k) +
+      (c.auto_ingested ? " · auto-ingested at boot" : "") +
+      (am.enabled ? "" : " · answers are verbatim passages, no text is generated");
+
+    var ex = $("examples");
+    (m.examples || []).forEach(function (q) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = q;
+      b.addEventListener("click", function () { $("question").value = q; ask(); });
+      ex.appendChild(b);
+    });
+
+    var s = m.stream;
+    $("anom-note").textContent =
+      "Rolling z-score detectors over per-symbol returns (|z| ≥ " + s.return_z_threshold +
+      ") and log-volume (z ≥ " + s.volume_z_threshold + "), " +
+      "one alert per shock via a per-symbol cooldown. Severity is |z| relative to the threshold.";
+
+    renderEval();
+    renderStreamTiles();
+  }
+
+  /* ---------------- Q&A ---------------- */
+  function renderCites(listEl, citations) {
+    listEl.innerHTML = "";
+    (citations || []).forEach(function (c) {
+      var li = document.createElement("li");
+      li.id = listEl.id + "-c" + c.index;
+      li.innerHTML =
+        '<div class="cite-head"><span class="cite-n">' + esc(c.index) + '</span>' +
+        '<span class="cite-doc">' + esc(c.doc_title) + '</span></div>' +
+        '<blockquote class="cite-quote">' + esc(c.cited_text) + "</blockquote>";
+      listEl.appendChild(li);
+    });
+  }
+
+  function renderAnswer(prefix, data) {
+    var text = data.answer || data.explanation || "";
+    var note = "";
+    if (!data.grounded && text.indexOf("\n\n") > -1) {
+      var i = text.indexOf("\n\n");
+      note = text.slice(0, i).trim();
+      text = text.slice(i + 2).trim();
+    } else if (data.grounded && data.model) {
+      note = "Generated by " + data.model + " with the Anthropic citations API — every [n] maps to a span the model actually quoted.";
+    }
+    var noteEl = $(prefix + "-note"), bodyEl = $(prefix + "-body");
+    if (note) { noteEl.textContent = note; noteEl.hidden = false; } else { noteEl.hidden = true; }
+
+    var html = esc(text).replace(/\[(\d+)\]/g, function (_, n) {
+      return '<button type="button" class="cite-marker" data-cite="' + n +
+             '" aria-label="Show citation ' + n + '">' + n + "</button>";
+    });
+    bodyEl.innerHTML = html;
+
+    var listEl = $(prefix === "answer" ? "cites" : "explain-cites");
+    renderCites(listEl, data.citations);
+    if (prefix === "answer") $("cites-h").hidden = !(data.citations || []).length;
+
+    bodyEl.querySelectorAll(".cite-marker").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var target = $(listEl.id + "-c" + b.dataset.cite);
+        if (!target) return;
+        listEl.querySelectorAll("li").forEach(function (li) { li.classList.remove("flash"); });
+        target.classList.add("flash");
+        target.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+      });
+    });
+  }
+
+  var asking = false;
+  function ask() {
+    var q = $("question").value.trim();
+    if (!q || asking) return;
+    asking = true;
+    $("ask-btn").disabled = true;
+    $("answer-block").hidden = false;
+    $("answer-note").hidden = true;
+    $("cites-h").hidden = true;
+    $("cites").innerHTML = "";
+    $("answer-body").textContent = "Retrieving passages and composing an answer…";
+    j("/api/ask", { method: "POST", headers: askHeaders(), body: JSON.stringify({ question: q }) })
+      .then(function (d) { renderAnswer("answer", d); refreshUsage(); })
+      .catch(function (e) { $("answer-body").textContent = "Request failed: " + e.message; })
+      .then(function () { asking = false; $("ask-btn").disabled = false; });
+  }
+  $("ask-btn").addEventListener("click", ask);
+  $("question").addEventListener("keydown", function (e) { if (e.key === "Enter") ask(); });
+
+  /* ---------------- retrieval accuracy ---------------- */
+  function renderEval() {
+    var live = META.eval.live, at = META.eval.at_scale;
+    EVAL_ROWS = [];
+    if (live && live.queries) {
+      EVAL_ROWS.push({
+        label: "Demo corpus (" + META.corpus.documents + " filings, " + META.corpus.chunks + " chunks)",
+        short: "Demo corpus", color: "--series-1", r: live, queries: live.queries
+      });
+    }
+    if (at && at.queries) {
+      EVAL_ROWS.push({
+        label: "At-scale corpus (" + at.documents + " filings, " + at.chunks + " chunks)",
+        short: "At-scale corpus", color: "--series-2", r: at, queries: at.queries
+      });
+    }
+    var head = EVAL_ROWS.length ? EVAL_ROWS[EVAL_ROWS.length - 1] : null;
+    if (!head) { $("eval-tiles").innerHTML = '<p class="empty">No corpus ingested.</p>'; return; }
+    var r = head.r;
+    var tiles = [
+      ["recall@1", pct(r.recall_at_1)], ["recall@3", pct(r.recall_at_3)],
+      ["recall@5", pct(r.recall_at_5)], ["MRR", r.mrr.toFixed(3)]
+    ];
+    $("eval-tiles").innerHTML = tiles.map(function (t) {
+      return '<div class="tile"><div class="v">' + esc(t[1]) + '</div><div class="l">' +
+        esc(t[0]) + '</div><div class="s">' + esc(head.short.toLowerCase()) + ", " +
+        esc(head.queries) + " queries</div></div>";
+    }).join("");
+    $("eval-legend").innerHTML = EVAL_ROWS.map(function (row) {
+      return '<span class="k"><span class="chip-dot" style="background:' + css(row.color) +
+        '"></span>' + esc(row.label) + " · " + esc(row.queries) + " queries</span>";
+    }).join("");
+    drawEval();
+    $("eval-table").innerHTML = evalTableHTML();
+  }
+
+  function evalTableHTML() {
+    var rows = EVAL_ROWS.map(function (row) {
+      return "<tr><td class='strong'>" + esc(row.short) + "</td><td>" + esc(row.queries) +
+        "</td><td>" + pct(row.r.recall_at_1) + "</td><td>" + pct(row.r.recall_at_3) +
+        "</td><td>" + pct(row.r.recall_at_5) + "</td><td>" + row.r.mrr.toFixed(3) + "</td></tr>";
+    }).join("");
+    return "<table><thead><tr><th>Corpus</th><th>Queries</th><th>recall@1</th>" +
+      "<th>recall@3</th><th>recall@5</th><th>MRR</th></tr></thead><tbody>" + rows + "</tbody></table>";
+  }
+
+  function drawEval() {
+    if (!EVAL_ROWS.length) return;
+    var wrap = $("eval-chart-wrap"), svg = $("eval-chart"), tip = $("eval-tip");
+    var W = Math.max(300, wrap.clientWidth);
+    var groups = ["recall@1", "recall@3", "recall@5"];
+    var keys = ["recall_at_1", "recall_at_3", "recall_at_5"];
+    var narrow = W < 560;
+    var L = narrow ? 66 : 78;                       // room for the k label
+    var R = narrow ? 12 : 168;                      // room for direct labels
+    var barH = 18, barGap = 2, groupGap = 16, T = 10;
+    var rowH = EVAL_ROWS.length * barH + (EVAL_ROWS.length - 1) * barGap;
+    var H = T + groups.length * (rowH + groupGap) + 16;
+    var iw = Math.max(60, W - L - R);
+    var border = css("--border"), muted = css("--text-muted"), sec = css("--text-secondary");
+    var parts = [], hits = [];
+
+    [0, 0.5, 1].forEach(function (v) {
+      var x = L + v * iw;
+      parts.push('<line x1="' + x + '" y1="' + T + '" x2="' + x + '" y2="' + (H - 16) +
+        '" stroke="' + border + '" stroke-width="1"/>');
+      parts.push('<text x="' + x + '" y="' + (H - 3) + '" text-anchor="middle" font-size="11" fill="' +
+        muted + '" font-family="ui-monospace,Menlo,monospace">' + (v * 100) + "%</text>");
+    });
+
+    groups.forEach(function (g, gi) {
+      var y0 = T + gi * (rowH + groupGap);
+      parts.push('<text x="' + (L - 10) + '" y="' + (y0 + rowH / 2 + 4) + '" text-anchor="end" font-size="11.5" fill="' +
+        sec + '">' + g + "</text>");
+      EVAL_ROWS.forEach(function (row, ri) {
+        var v = row.r[keys[gi]];
+        var y = y0 + ri * (barH + barGap);
+        var w = Math.max(3, v * iw);
+        parts.push('<rect x="' + L + '" y="' + y + '" width="' + w + '" height="' + barH +
+          '" rx="4" fill="' + css(row.color) + '"/>');
+        if (!narrow) {
+          parts.push('<text x="' + (L + w + 10) + '" y="' + (y + barH - 5) + '" font-size="11.5" fill="' +
+            sec + '" font-family="ui-monospace,Menlo,monospace">' + pct(v) +
+            '<tspan font-family="ui-sans-serif,system-ui,sans-serif" fill="' + muted + '"> ' +
+            esc(row.short) + "</tspan></text>");
+        }
+        hits.push({ x: L, y: y - 2, w: iw, h: barH + 4, label: row.short, k: g, v: v, q: row.queries });
+      });
+    });
+    parts.push('<line x1="' + L + '" y1="' + T + '" x2="' + L + '" y2="' + (H - 16) +
+      '" stroke="' + border + '" stroke-width="1"/>');
+    hits.forEach(function (h, i) {
+      parts.push('<rect data-hit="' + i + '" x="' + h.x + '" y="' + h.y + '" width="' + h.w +
+        '" height="' + h.h + '" fill="transparent" style="cursor:pointer"/>');
+    });
+    svg.setAttribute("width", W); svg.setAttribute("height", H);
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.innerHTML = parts.join("");
+
+    svg.querySelectorAll("[data-hit]").forEach(function (el) {
+      var h = hits[+el.dataset.hit];
+      el.addEventListener("mouseenter", function () {
+        tip.hidden = false;
+        tip.innerHTML =
+          '<div class="t-row"><span class="t-k">' + esc(h.label) + '</span><span class="t-v">' + esc(h.k) + "</span></div>" +
+          '<div class="t-row"><span class="t-k">value</span><span class="t-v">' + pct(h.v) + "</span></div>" +
+          '<div class="t-row"><span class="t-k">queries</span><span class="t-v">' + esc(h.q) + "</span></div>";
+        var rect = svg.getBoundingClientRect(), sx = rect.width / W;
+        var tx = (h.x + h.v * iw) * sx + 12;
+        if (tx + 160 > rect.width) tx = rect.width - 168;
+        tip.style.left = Math.max(0, tx) + "px";
+        tip.style.top = (h.y * (rect.height / H)) + "px";
+      });
+      el.addEventListener("mouseleave", function () { tip.hidden = true; });
+    });
+  }
+
+  $("eval-table-btn").addEventListener("click", function () {
+    var t = $("eval-table"), open = t.hidden;
+    t.hidden = !open;
+    this.setAttribute("aria-expanded", String(open));
+    this.textContent = open ? "Hide table" : "Table";
+  });
+
+  /* ---------------- stream tiles ---------------- */
+  var LIVE = null;
+  function renderStreamTiles() {
+    if (!META) return;
+    var tp = META.throughput || {};
+    var tiles = [];
+    if (LIVE) {
+      tiles.push(["Ticks processed", num(LIVE.ticks_processed), "since boot, " + LIVE.uptime_sec + "s ago"]);
+      tiles.push(["Anomalies flagged", num(LIVE.anomalies_found), "live detector output"]);
+    }
+    if (tp.status === "ready") {
+      tiles.push(["Capacity, ticks/sec", num(tp.ticks_per_sec),
+        num(tp.ticks) + " ticks in " + tp.elapsed_sec + "s, unthrottled"]);
+    } else if (tp.status === "measuring") {
+      tiles.push(["Capacity, ticks/sec", "measuring…", "benchmark running on this host"]);
+    } else {
+      tiles.push(["Capacity, ticks/sec", "n/a", "benchmark did not run"]);
+    }
+    tiles.push(["Feed rate, ticks/sec", num(META.stream.target_ticks_per_sec),
+      "simulator target, deliberately throttled"]);
+    $("stream-tiles").innerHTML = tiles.map(function (t) {
+      return '<div class="tile"><div class="v">' + esc(t[1]) + '</div><div class="l">' + esc(t[0]) +
+        '</div><div class="s">' + esc(t[2]) + "</div></div>";
+    }).join("");
+    $("bench-note").textContent = tp.host
+      ? "Capacity measured by finsight/stream/bench.py at boot on: " + tp.host +
+        ". Throughput is hardware-dependent — this figure describes this container only."
+      : "";
+    $("stream-note").textContent =
+      "The feed runs at a fixed " + META.stream.target_ticks_per_sec +
+      " ticks/s so the chart is readable; capacity below is the unthrottled measurement.";
+  }
+
+  /* ---------------- tick chart ---------------- */
+  var SEV_COLOR = { critical: "--critical", high: "--warning", medium: "--series-5" };
+
+  function drawTicks() {
+    var wrap = $("tick-chart-wrap"), svg = $("tick-chart"), tip = $("tick-tip");
+    var W = Math.max(300, wrap.clientWidth), H = 260;
+    var L = 54, R = 14, T = 14, B = 28;
+    var iw = W - L - R, ih = H - T - B;
+    svg.setAttribute("width", W); svg.setAttribute("height", H);
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    if (!TICKS.length) {
+      svg.innerHTML = '<text x="' + (W / 2) + '" y="' + (H / 2) + '" text-anchor="middle" font-size="12.5" fill="' +
+        css("--text-muted") + '">waiting for ticks…</text>';
+      return;
+    }
+    var prices = TICKS.map(function (t) { return t.price; });
+    var lo = Math.min.apply(null, prices), hi = Math.max.apply(null, prices);
+    var pad = (hi - lo) * 0.12 || Math.max(0.5, lo * 0.001);
+    var y0 = lo - pad, y1 = hi + pad;
+    var X = function (i) { return L + (TICKS.length === 1 ? iw / 2 : i / (TICKS.length - 1) * iw); };
+    var Y = function (p) { return T + ih - (p - y0) / (y1 - y0) * ih; };
+    var border = css("--border"), muted = css("--text-muted");
+    var parts = [];
+
+    for (var g = 0; g <= 4; g++) {
+      var yy = T + g * ih / 4;
+      var val = y1 - (g / 4) * (y1 - y0);
+      parts.push('<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
+        '" stroke="' + border + '" stroke-width="1"/>');
+      parts.push('<text x="' + (L - 8) + '" y="' + (yy + 4) + '" text-anchor="end" font-size="11" fill="' +
+        muted + '" font-family="ui-monospace,Menlo,monospace">' + val.toFixed(2) + "</text>");
+    }
+    [0, 0.5, 1].forEach(function (f) {
+      var i = Math.round(f * (TICKS.length - 1));
+      var t = new Date(TICKS[i].ts * 1000);
+      parts.push('<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="' +
+        (f === 0 ? "start" : f === 1 ? "end" : "middle") + '" font-size="11" fill="' + muted +
+        '" font-family="ui-monospace,Menlo,monospace">' + t.toLocaleTimeString() + "</text>");
+    });
+
+    var d = TICKS.map(function (t, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(t.price).toFixed(1); }).join(" ");
+    parts.push('<path d="' + d + '" fill="none" stroke="' + css("--series-1") +
+      '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>');
+
+    var t0 = TICKS[0].ts, tN = TICKS[TICKS.length - 1].ts;
+    var shown = {};
+    ANOMALIES.filter(function (a) { return a.symbol === SYMBOL && a.ts >= t0 && a.ts <= tN; })
+      .forEach(function (a) {
+        var best = 0, bd = Infinity;
+        for (var i = 0; i < TICKS.length; i++) {
+          var dd = Math.abs(TICKS[i].ts - a.ts);
+          if (dd < bd) { bd = dd; best = i; }
+        }
+        var sev = a.severity || "medium";
+        shown[sev] = true;
+        parts.push('<circle cx="' + X(best) + '" cy="' + Y(TICKS[best].price) + '" r="5" fill="' +
+          css(SEV_COLOR[sev] || "--series-5") + '" stroke="' + css("--surface-1") + '" stroke-width="1.5"><title>' +
+          esc(a.kind.replace("_", " ")) + " · " + esc(sev) + " · z=" + esc(a.zscore) + "</title></circle>");
+      });
+
+    parts.push('<g id="tick-cross" style="display:none">' +
+      '<line id="tick-cross-l" y1="' + T + '" y2="' + (T + ih) + '" stroke="' + muted + '" stroke-width="1" stroke-dasharray="3 3"/>' +
+      '<circle id="tick-cross-c" r="5" fill="' + css("--series-1") + '" stroke="' + css("--surface-1") + '" stroke-width="2"/></g>');
+    parts.push('<rect id="tick-hit" x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih +
+      '" fill="transparent" style="cursor:crosshair"/>');
+    svg.innerHTML = parts.join("");
+
+    var legend = [['<span class="chip-dot" style="background:' + css("--series-1") + '"></span>', "price (1 series)"]];
+    ["critical", "high", "medium"].forEach(function (s) {
+      if (shown[s]) legend.push(['<span class="chip-dot" style="background:' + css(SEV_COLOR[s]) + '"></span>',
+        "anomaly — " + s]);
+    });
+    $("tick-legend").innerHTML = legend.map(function (l) {
+      return '<span class="k">' + l[0] + esc(l[1]) + "</span>";
+    }).join("");
+
+    var hit = svg.querySelector("#tick-hit");
+    var cross = svg.querySelector("#tick-cross");
+    hit.addEventListener("mouseenter", function () { HOVER_TICK = true; });
+    hit.addEventListener("mousemove", function (ev) {
+      var rect = svg.getBoundingClientRect();
+      var px = (ev.clientX - rect.left) * (W / rect.width);
+      var i = Math.round((px - L) / iw * (TICKS.length - 1));
+      i = Math.max(0, Math.min(TICKS.length - 1, i));
+      var t = TICKS[i];
+      cross.style.display = "";
+      svg.querySelector("#tick-cross-l").setAttribute("x1", X(i));
+      svg.querySelector("#tick-cross-l").setAttribute("x2", X(i));
+      svg.querySelector("#tick-cross-c").setAttribute("cx", X(i));
+      svg.querySelector("#tick-cross-c").setAttribute("cy", Y(t.price));
+      tip.hidden = false;
+      tip.innerHTML =
+        '<div class="t-row"><span class="t-k">' + esc(SYMBOL) + '</span><span class="t-v">' +
+        new Date(t.ts * 1000).toLocaleTimeString() + "</span></div>" +
+        '<div class="t-row"><span class="t-k">price</span><span class="t-v">' + t.price.toFixed(2) + "</span></div>" +
+        '<div class="t-row"><span class="t-k">volume</span><span class="t-v">' + num(t.volume) + "</span></div>";
+      var tx = X(i) * (rect.width / W) + 14;
+      if (tx + 160 > rect.width) tx = X(i) * (rect.width / W) - 160;
+      tip.style.left = Math.max(0, tx) + "px";
+      tip.style.top = Math.max(0, Y(t.price) - 10) + "px";
+    });
+    hit.addEventListener("mouseleave", function () {
+      HOVER_TICK = false; cross.style.display = "none"; tip.hidden = true;
+    });
+
+    if (!$("tick-table").hidden) renderTickTable();
+  }
+
+  function renderTickTable() {
+    var last = TICKS.slice(-20).reverse();
+    $("tick-table").innerHTML =
+      "<table><thead><tr><th>Time</th><th>Symbol</th><th>Price</th><th>Volume</th></tr></thead><tbody>" +
+      last.map(function (t) {
+        return "<tr><td>" + new Date(t.ts * 1000).toLocaleTimeString() + "</td><td class='strong'>" +
+          esc(t.symbol) + "</td><td class='strong'>" + t.price.toFixed(2) + "</td><td>" + num(t.volume) + "</td></tr>";
+      }).join("") + "</tbody></table>" +
+      '<p class="card-note">Most recent 20 of ' + TICKS.length + " ticks in the chart window.</p>";
+  }
+
+  $("tick-table-btn").addEventListener("click", function () {
+    var t = $("tick-table"), open = t.hidden;
+    t.hidden = !open;
+    this.setAttribute("aria-expanded", String(open));
+    this.textContent = open ? "Hide table" : "Table";
+    if (open) renderTickTable();
+  });
+
+  /* ---------------- anomalies ---------------- */
+  function renderAnomalies(rows) {
+    ANOMALIES = rows;
+    $("anom-empty").hidden = rows.length > 0;
+    $("anom-count").textContent = rows.length
+      ? "Showing the " + rows.length + " most recent alerts." : "";
+    $("anomalies").innerHTML = rows.map(function (a) {
+      var sev = a.severity || "medium";
+      return "<tr>" +
+        "<td>" + new Date(a.ts * 1000).toLocaleTimeString() + "</td>" +
+        "<td class='strong'>" + esc(a.symbol) + "</td>" +
+        "<td>" + esc(a.kind.replace("_", " ")) + "</td>" +
+        "<td><span class='sev sev-" + esc(sev) + "'><span class='chip-dot' style='background:" +
+          css(SEV_COLOR[sev] || "--series-5") + "'></span>" + esc(sev) + "</span></td>" +
+        "<td>" + (a.kind === "price_spike" ? a.value.toFixed(3) + "%" : num(a.value)) + "</td>" +
+        "<td>" + a.zscore + "</td>" +
+        "<td>" + a.price + "</td>" +
+        "<td><button class='small' data-explain='" + a.id + "'>Explain</button></td>" +
+        "</tr>";
+    }).join("");
+    $("anomalies").querySelectorAll("[data-explain]").forEach(function (b) {
+      b.addEventListener("click", function () { explain(b.dataset.explain, b); });
+    });
+  }
+
+  function explain(id, btn) {
+    $("explain-panel").hidden = false;
+    $("explain-note").hidden = true;
+    $("explain-cites").innerHTML = "";
+    $("explain-body").textContent = "Retrieving filing context for this anomaly…";
+    if (btn) btn.disabled = true;
+    $("explain-panel").scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+    j("/api/anomalies/" + id + "/explain", { method: "POST", headers: askHeaders() })
+      .then(function (d) { renderAnswer("explain", d); refreshUsage(); })
+      .catch(function (e) { $("explain-body").textContent = "Request failed: " + e.message; })
+      .then(function () { if (btn) btn.disabled = false; });
+  }
+
+  /* ---------------- polling ---------------- */
+  function refreshStats() {
+    return j("/api/stats").then(function (s) {
+      LIVE = s;
+      if (!SYMBOL) {
+        SYMBOL = s.symbols[0];
+        $("symbol").innerHTML = s.symbols.map(function (x) {
+          return "<option>" + esc(x) + "</option>";
+        }).join("");
+        $("sym-label").textContent = SYMBOL;
+        $("symbol").addEventListener("change", function () {
+          SYMBOL = this.value; $("sym-label").textContent = SYMBOL; refreshTicks();
+        });
+      }
+      renderStreamTiles();
+    }).catch(function () {});
+  }
+  function refreshTicks() {
+    if (!SYMBOL || HOVER_TICK) return Promise.resolve();
+    return j("/api/ticks/" + SYMBOL + "?limit=" + TICK_WINDOW).then(function (t) { TICKS = t; drawTicks(); }).catch(function () {});
+  }
+  function refreshAnomalies() {
+    return j("/api/anomalies?limit=" + ANOM_LIMIT).then(renderAnomalies).catch(function () {});
+  }
+  function refreshMeta() {
+    return j("/api/meta").then(function (m) {
+      var wasMeasuring = META && META.throughput && META.throughput.status === "measuring";
+      applyMetaOnce(m);
+      if (wasMeasuring || !META) renderStreamTiles();
+    }).catch(function () {
+      $("corpus-note").textContent = "Could not load /api/meta.";
+    });
+  }
+  var metaApplied = false;
+  function applyMetaOnce(m) {
+    if (!metaApplied) { metaApplied = true; applyMeta(m); }
+    else { META = m; renderEval(); renderStreamTiles(); }
+  }
+
+  var resizeTimer;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { drawTicks(); drawEval(); }, 120);
+  });
+
+  refreshMeta().then(function () {
+    return refreshStats();
+  }).then(refreshTicks).then(refreshAnomalies);
+
+  setInterval(refreshStats, 2000);
+  setInterval(refreshTicks, 1500);
+  setInterval(refreshAnomalies, 4000);
+  var metaPoll = setInterval(function () {
+    if (META && META.throughput && META.throughput.status !== "measuring") {
+      clearInterval(metaPoll); return;
+    }
+    refreshMeta();
+  }, 3000);
+})();
 </script>
 </body>
 </html>

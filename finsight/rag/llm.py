@@ -5,10 +5,12 @@ enabled, so the API returns real, verifiable citations (cited_text +
 document_index) rather than free-text "[source]" strings the model made up.
 """
 
+import os
+import re
 from dataclasses import dataclass, field
 
 from finsight import config
-from finsight.rag.retriever import RetrievedChunk
+from finsight.rag.retriever import RetrievedChunk, tokenize
 
 SYSTEM_PROMPT = (
     "You are a financial research analyst. Answer strictly from the provided "
@@ -79,22 +81,93 @@ def _collect(response, retrieved: list[RetrievedChunk]) -> GroundedAnswer:
     )
 
 
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _best_span(query: str, text: str, max_sentences: int = 2) -> str:
+    """Pick the sentences of `text` that overlap the query most.
+
+    This keeps the keyless path genuinely useful: instead of dumping the first
+    400 characters of a chunk, it quotes the part of the filing that actually
+    matches the question. The returned string is verbatim from the filing, so
+    it is a real quoted span the UI can show beside the [n] marker.
+    """
+    def clean(s: str) -> str:
+        return " ".join(s.split())
+
+    q = set(tokenize(query))
+    sentences = [clean(s) for s in _SENT_SPLIT_RE.split(text) if len(s.strip()) > 40]
+    if not sentences:
+        return clean(text[:400])
+    scored = []
+    for i, s in enumerate(sentences):
+        toks = set(tokenize(s))
+        overlap = len(q & toks) / (len(toks) ** 0.5 or 1)
+        scored.append((overlap, i, s))
+    top = sorted(scored, reverse=True)[:max_sentences]
+    if not top or top[0][0] == 0:
+        chosen = list(enumerate(sentences[:max_sentences]))
+    else:
+        chosen = [(i, s) for _, i, s in sorted(top, key=lambda x: x[1])]
+    # Join with an ellipsis when the quoted sentences are not adjacent, so the
+    # span never implies text that runs together in the filing when it doesn't.
+    out = chosen[0][1]
+    for (prev_i, _), (i, s) in zip(chosen, chosen[1:]):
+        out += (" " if i == prev_i + 1 else " … ") + s
+    return out[:600]
+
+
 def _extractive_fallback(query: str, retrieved: list[RetrievedChunk], reason: str) -> GroundedAnswer:
+    """Keyless answer: the highest-scoring verbatim passages, each cited."""
     lines = [
-        f"(LLM unavailable — {reason}. Showing top retrieved passages instead.)",
+        f"Extractive answer — {reason}. "
+        "No text is generated below; every line is quoted verbatim from the "
+        "retrieved filings, ranked by retrieval score.",
         "",
     ]
     citations = []
     for i, r in enumerate(retrieved, 1):
-        excerpt = r.chunk["text"][:400].strip()
-        lines.append(f"[{i}] {r.chunk['doc_name']} (score {r.score:.2f}):\n{excerpt}\n")
-        citations.append(Citation(index=i, doc_title=r.chunk["doc_name"], cited_text=excerpt[:200]))
-    return GroundedAnswer(text="\n".join(lines), citations=citations, grounded=False)
+        span = _best_span(query, r.chunk["text"])
+        lines.append(f"{span} [{i}]")
+        lines.append("")
+        citations.append(
+            Citation(
+                index=i,
+                doc_title=f"{r.chunk['doc_name']} — chunk {r.chunk['seq'] + 1}",
+                cited_text=span,
+            )
+        )
+    return GroundedAnswer(text="\n".join(lines).strip(), citations=citations, grounded=False)
+
+
+def availability() -> dict:
+    """Whether Claude-grounded answering is possible on this host (no API call)."""
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        return {
+            "enabled": False,
+            "mode": "extractive",
+            "reason": "no API key configured on this host",
+            "model": "",
+        }
+    try:
+        import anthropic  # noqa: F401
+    except ImportError:
+        return {
+            "enabled": False,
+            "mode": "extractive",
+            "reason": "anthropic SDK not installed",
+            "model": "",
+        }
+    return {"enabled": True, "mode": "claude", "reason": "", "model": config.MODEL}
 
 
 def _run(prompt_text: str, retrieved: list[RetrievedChunk], query: str) -> GroundedAnswer:
     if not retrieved:
         return GroundedAnswer(text="No documents ingested yet — nothing to answer from.", grounded=False)
+    avail = availability()
+    if not avail["enabled"]:
+        # Short-circuit: no point building a client we know cannot authenticate.
+        return _extractive_fallback(query, retrieved, avail["reason"])
     try:
         client = _client()
         content = _document_blocks(retrieved) + [{"type": "text", "text": prompt_text}]
@@ -113,10 +186,18 @@ def _run(prompt_text: str, retrieved: list[RetrievedChunk], query: str) -> Groun
     except Exception as e:  # auth errors, network, etc. — degrade, don't crash
         msg = str(e).lower()
         if "authentication" in msg or "api_key" in msg or "auth_token" in msg:
-            reason = "no API key configured (set ANTHROPIC_API_KEY)"
+            reason = "Anthropic authentication failed (check ANTHROPIC_API_KEY)"
         else:
             reason = type(e).__name__
         return _extractive_fallback(query, retrieved, reason)
+
+
+def extractive_answer(query: str, retrieved: list[RetrievedChunk], reason: str) -> GroundedAnswer:
+    """Public entry point for the keyless path (also used when rate-limited)."""
+    if not retrieved:
+        return GroundedAnswer(text="No documents ingested yet — nothing to answer from.",
+                              grounded=False)
+    return _extractive_fallback(query, retrieved, reason)
 
 
 def answer_question(query: str, retrieved: list[RetrievedChunk]) -> GroundedAnswer:

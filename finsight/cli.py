@@ -11,6 +11,7 @@ Usage:
 
 import argparse
 import asyncio
+import os
 
 from finsight import config
 
@@ -93,28 +94,14 @@ def cmd_stream(args):
 
 def cmd_bench(args):
     """Measure pipeline capacity: ticks/sec through detection + storage, unthrottled."""
-    import time
+    from finsight.stream.bench import measure_throughput
 
-    from finsight.stream.anomaly import AnomalyDetector
-    from finsight.stream.producer import MarketSimulator
-    from finsight.stream.storage import TickStore
-
-    sim = MarketSimulator(seed=1)
-    det = AnomalyDetector()
-    store = TickStore(config.DATA_DIR / "bench.db")
     n = args.ticks
     print(f"Benchmarking {n:,} ticks through detection + storage...")
-    t0 = time.perf_counter()
-    anomalies = 0
-    for _ in range(n):
-        tick = sim.next_tick()
-        store.add_tick(tick, flush_every=5000)
-        anomalies += len(det.process(tick))
-    store.flush()
-    elapsed = time.perf_counter() - t0
-    store.close()
-    print(f"  {n:,} ticks in {elapsed:.2f}s  ->  {n / elapsed:,.0f} ticks/sec")
-    print(f"  {anomalies} anomalies flagged")
+    r = measure_throughput(n, db_path=config.DATA_DIR / "bench.db")
+    print(f"  {n:,} ticks in {r['elapsed_sec']:.2f}s  ->  {r['ticks_per_sec']:,} ticks/sec")
+    print(f"  {r['anomalies']} anomalies flagged")
+    print(f"  host: {r['host']}")
 
 
 def cmd_serve(args):
@@ -153,8 +140,10 @@ def main():
     sp.set_defaults(func=cmd_bench)
 
     sp = sub.add_parser("serve", help="Run the web dashboard")
-    sp.add_argument("--host", default="127.0.0.1")
-    sp.add_argument("--port", type=int, default=8000)
+    # HOST/PORT env defaults so `serve` works unchanged on Render/Fly, which
+    # inject $PORT and expect the process to bind 0.0.0.0.
+    sp.add_argument("--host", default=os.getenv("HOST", "127.0.0.1"))
+    sp.add_argument("--port", type=int, default=int(os.getenv("PORT", "8000")))
     sp.set_defaults(func=cmd_serve)
 
     args = p.parse_args()

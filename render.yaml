@@ -1,0 +1,35 @@
+# Render blueprint — free tier, no secrets required.
+#
+# One-click:  https://render.com/deploy?repo=https://github.com/Artic853/finsight
+#
+# With no ANTHROPIC_API_KEY the app still boots and answers questions from the
+# bundled filings using the extractive path (verbatim, cited passages). Set the
+# key later in the Render dashboard to switch to Claude-grounded answers.
+services:
+  - type: web
+    name: finsight
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m finsight.cli serve --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      # Optional. Leave unset for the keyless demo; set it (marked secret) to
+      # enable Claude citations-API answers.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # Free instances have an ephemeral disk: both SQLite files live in /tmp
+      # and reset on every deploy/spin-down. The visitor counter restarts at 0.
+      - key: USAGE_DB
+        value: /tmp/usage.db
+      - key: FINSIGHT_DB
+        value: /tmp/finsight.db
+      # Per-visitor cap on Claude calls, so a deployed instance with a real key
+      # cannot be drained. Requests over the cap fall back to extractive.
+      - key: FINSIGHT_LLM_RATE_LIMIT
+        value: "8"
+      - key: FINSIGHT_LLM_RATE_WINDOW_SEC
+        value: "3600"

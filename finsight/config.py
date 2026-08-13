@@ -16,6 +16,12 @@ DB_PATH = Path(os.getenv("FINSIGHT_DB", DATA_DIR / "finsight.db"))
 MODEL = os.getenv("FINSIGHT_MODEL", "claude-opus-4-8")
 MAX_ANSWER_TOKENS = int(os.getenv("FINSIGHT_MAX_ANSWER_TOKENS", "16000"))
 
+# Per-visitor cap on LLM-backed requests, so a public deployment that *does*
+# have an API key cannot be drained by one visitor. Only applies when a key is
+# configured; over the cap, requests degrade to the extractive path.
+LLM_RATE_LIMIT = int(os.getenv("FINSIGHT_LLM_RATE_LIMIT", "8"))
+LLM_RATE_WINDOW_SEC = int(os.getenv("FINSIGHT_LLM_RATE_WINDOW_SEC", "3600"))
+
 # --- Retrieval ---
 CHUNK_SIZE = int(os.getenv("FINSIGHT_CHUNK_SIZE", "1200"))      # characters
 CHUNK_OVERLAP = int(os.getenv("FINSIGHT_CHUNK_OVERLAP", "200"))  # characters

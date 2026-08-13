@@ -8,3 +8,7 @@ data/generated_corpus/
 *.log
 demo_out.txt
 .env
+usage.db
+usage.db-wal
+usage.db-shm
+*.db-journal

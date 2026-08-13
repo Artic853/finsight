@@ -2,6 +2,30 @@
 
 **LLM-powered financial research + real-time market anomaly detection, in one platform.**
 
+## Live demo
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Artic853/finsight)
+
+![FinSight dashboard: cited Q&A over filings, retrieval-accuracy tiles, live tick chart and anomaly feed](docs/demo.png)
+
+The dashboard runs **with no secrets**. Deployed without `ANTHROPIC_API_KEY` it
+still ingests the bundled filings at boot, streams simulated ticks, detects
+anomalies and answers questions — using the extractive path, where every line of
+the answer is a passage quoted verbatim from a filing with a clickable `[n]`
+citation. Set the key to switch to Claude citations-API answers; the header
+badge always says which mode you are looking at. Per-visitor rate limiting keeps
+a keyed instance from being drained.
+
+Numbers on the page are measured, not asserted: retrieval accuracy is computed
+by the eval harness (live for the served corpus, and from
+[`data/eval_at_scale.json`](data/eval_at_scale.json) for the 54-document one),
+and throughput is benchmarked on the host that serves the page. The visitor
+counter starts at 0 and counts real visits — on a free host with an ephemeral
+disk it resets on every redeploy.
+
+Deployment click-path, env vars and exactly what degrades without a key:
+[DEPLOY.md](DEPLOY.md).
+
 FinSight combines two production-style systems that banks actually run:
 
 1. **RAG research pipeline** — ingest earnings reports and central-bank policy statements (PDF/TXT/MD), chunk them, retrieve with hybrid BM25 + dense embeddings, and get **citation-grounded** answers and summaries from Claude. Citations come from the Anthropic citations API (real quoted spans, not model-invented references).
