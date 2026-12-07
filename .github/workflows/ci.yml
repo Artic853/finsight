@@ -50,7 +50,7 @@ jobs:
           docker build -t finsight:check .
           docker run -d --name demo -p 127.0.0.1:8000:8000 finsight:check
           trap 'docker logs demo; docker rm -f demo' EXIT
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/healthz
+          curl -fsS --max-time 5 --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/healthz
           python - <<'PY'
           import json
           from urllib.request import Request, urlopen
