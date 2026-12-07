@@ -31,6 +31,18 @@ async def kafka_ticks(bootstrap: str = config.KAFKA_BOOTSTRAP,
         await consumer.stop()
 
 
+def default_ticks(feed: str | None = None) -> AsyncIterator[Tick]:
+    """The tick source selected by FINSIGHT_FEED (simulator unless configured)."""
+    feed = feed or config.FEED
+    if feed == "coinbase":
+        from finsight.stream.live import coinbase_ticks
+        return coinbase_ticks()
+    if feed == "finnhub":
+        from finsight.stream.live import finnhub_ticks
+        return finnhub_ticks()
+    return MarketSimulator().stream()
+
+
 class StreamEngine:
     def __init__(self, store: TickStore | None = None,
                  detector: AnomalyDetector | None = None,
@@ -41,6 +53,7 @@ class StreamEngine:
         self.ticks_processed = 0
         self.anomalies_found = 0
         self.started_at: float | None = None
+        self.last_tick_at: float | None = None
         self._stop = asyncio.Event()
 
     @property
@@ -56,7 +69,7 @@ class StreamEngine:
     async def run(self, ticks: AsyncIterator[Tick] | None = None,
                   duration: float | None = None):
         if ticks is None:
-            ticks = MarketSimulator().stream()
+            ticks = default_ticks()
         self.started_at = time.time()
         deadline = self.started_at + duration if duration else None
 
@@ -64,6 +77,7 @@ class StreamEngine:
             if self._stop.is_set() or (deadline and time.time() > deadline):
                 break
             self.ticks_processed += 1
+            self.last_tick_at = time.time()
             self.store.add_tick(tick)
             for anomaly in self.detector.process(tick):
                 self.anomalies_found += 1
@@ -81,4 +95,6 @@ class StreamEngine:
             "anomalies_found": self.anomalies_found,
             "throughput_per_sec": round(self.throughput, 1),
             "uptime_sec": round(time.time() - self.started_at, 1) if self.started_at else 0,
+            "last_tick_age_sec": (round(time.time() - self.last_tick_at, 1)
+                                  if self.last_tick_at else None),
         }

@@ -67,7 +67,7 @@ async def health():
     task = state.get("task")
     if task is None or task.done():
         raise HTTPException(503, "Stream unavailable")
-    return {"status": "ok", "source": "simulator",
+    return {"status": "ok", "source": config.FEED,
             "chunks": len(state["retriever"].chunks)}
 
 
@@ -78,7 +78,9 @@ def dashboard():
 
 @app.get("/api/stats")
 def stats():
-    return {"running": not state["task"].done(), **state["engine"].stats(), "symbols": config.SYMBOLS,
+    return {"running": not state["task"].done(), **state["engine"].stats(),
+            "symbols": config.feed_symbols(), "source": config.FEED,
+            "source_label": config.FEED_LABELS[config.FEED],
             "retrieval_mode": state["retriever"].mode}
 
 
