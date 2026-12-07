@@ -33,6 +33,31 @@ MMR_LAMBDA = float(os.getenv("FINSIGHT_MMR_LAMBDA", "0.85"))
 # --- Streaming ---
 TICKS_PER_SECOND = int(os.getenv("FINSIGHT_TICKS_PER_SECOND", "200"))
 SYMBOLS = os.getenv("FINSIGHT_SYMBOLS", "ACME,GTECH,NBFC,SBIN").split(",")
+
+
+def _csv(name: str, default: str) -> list[str]:
+    return [s.strip().upper() for s in os.getenv(name, default).split(",") if s.strip()]
+
+
+# Tick source: "simulator" (default, offline), "coinbase" (live crypto trades,
+# no key) or "finnhub" (live US stock trades, needs FINNHUB_API_KEY).
+FEED = os.getenv("FINSIGHT_FEED", "simulator").strip().lower()
+COINBASE_PRODUCTS = _csv("FINSIGHT_COINBASE_PRODUCTS", "BTC-USD,ETH-USD,SOL-USD,XRP-USD,DOGE-USD")
+FINNHUB_SYMBOLS = _csv("FINSIGHT_FINNHUB_SYMBOLS", "AAPL,MSFT,NVDA,TSLA,AMZN")
+FINNHUB_API_KEY = os.getenv("FINNHUB_API_KEY", "").strip()
+
+FEED_LABELS = {
+    "simulator": "Simulated market data",
+    "coinbase": "Live crypto trades from Coinbase",
+    "finnhub": "Live US stock trades from Finnhub",
+}
+if FEED not in FEED_LABELS:
+    raise ValueError(f"FINSIGHT_FEED must be one of {sorted(FEED_LABELS)}, got {FEED!r}")
+
+
+def feed_symbols(feed: str | None = None) -> list[str]:
+    feed = feed or FEED
+    return {"coinbase": COINBASE_PRODUCTS, "finnhub": FINNHUB_SYMBOLS}.get(feed, SYMBOLS)
 # Rolling window (number of ticks per symbol) used by anomaly detectors.
 ANOMALY_WINDOW = int(os.getenv("FINSIGHT_ANOMALY_WINDOW", "120"))
 # z-score thresholds

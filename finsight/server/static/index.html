@@ -52,9 +52,9 @@
 </head>
 <body>
 <h1>FinSight</h1>
-<div class="sub">Simulated market data &middot; Filing research &middot; Anomaly detection</div>
+<div class="sub"><span id="source">Market data</span> &middot; Filing research &middot; Anomaly detection</div>
 
-<div role="status" id="status">Connecting to simulator…</div>
+<div role="status" id="status">Connecting to the market feed…</div>
 <div class="stats panel" id="stats"></div>
 
 <div class="grid">
@@ -100,12 +100,18 @@ async function j(url, opts) {
 
 async function refreshStats() {
   const s = await j('/api/stats');
-  $('status').textContent = s.running ? '' : 'The simulator stopped. Restart the service.';
+  $('source').textContent = s.source_label || 'Market data';
+  const live = s.source && s.source !== 'simulator';
+  $('status').textContent = !s.running ? 'The market feed stopped. Restart the service.'
+    : live && s.last_tick_age_sec === null ? 'Waiting for the first live trade…'
+    : live && s.last_tick_age_sec > 120 ? `No trades for ${Math.round(s.last_tick_age_sec)}s (market closed or feed reconnecting).`
+    : '';
   $('stats').innerHTML = [
     ['Ticks processed', s.ticks_processed.toLocaleString()],
     ['Throughput', s.throughput_per_sec.toLocaleString() + ' /s'],
     ['Anomalies', s.anomalies_found],
     ['Uptime', s.uptime_sec + 's'],
+    ...(s.source && s.source !== 'simulator' ? [['Last trade', s.last_tick_age_sec === null ? '—' : s.last_tick_age_sec + 's ago']] : []),
     ['Retrieval', s.retrieval_mode],
   ].map(([l, v]) => `<div class="stat"><div class="v">${escapeText(v)}</div><div class="l">${l}</div></div>`).join('');
   if (!currentSymbol) {

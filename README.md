@@ -44,7 +44,7 @@ python -m finsight.cli serve
 
 Open [the dashboard](http://127.0.0.1:8000) and ask **What was ACME's net interest margin?** With no API key the service returns excerpts. An alert searches only filings tagged with its symbol. In BM25 mode a query with no matching terms returns no passages. Dense retrieval uses similarity and can still return weak matches. Restart after ingesting documents to refresh the index.
 
-**Local operation.** Check [stream health](http://127.0.0.1:8000/healthz) for a running simulator and indexed chunk count. A stopped task returns 503. The simulator writes continuously. Monitor disk usage and use a dedicated `FINSIGHT_DATA_DIR` when you need persistent storage. An installed wheel defaults to `~/.finsight`. A source checkout uses its data folder.
+**Local operation.** Check [stream health](http://127.0.0.1:8000/healthz) for a running stream, its source and the indexed chunk count. A stopped task returns 503. The simulator writes continuously. Monitor disk usage and use a dedicated `FINSIGHT_DATA_DIR` when you need persistent storage. An installed wheel defaults to `~/.finsight`. A source checkout uses its data folder.
 
 **Container demo.** Run `docker build -t finsight .` then `docker run --rm -p 127.0.0.1:8000:8000 finsight`. The image includes sample filings. This is a single-user research demo without authentication, quota enforcement or automatic data retention. Keep it on localhost. Setting `ANTHROPIC_API_KEY` enables external requests that may send excerpts to a provider and incur charges.
 
@@ -77,6 +77,22 @@ python -m finsight.cli serve                           # dashboard at :8000
 | Resilience | No API key? Everything still runs — answers degrade to scored extractive passages |
 | Corpus generator | `scripts/generate_corpus.py` creates 50+ varied synthetic filings (TXT + real PDFs) across 4 sectors for at-scale evaluation |
 | Packaging & CI | `pyproject.toml` (pip-installable, `finsight` console script), Dockerfile, GitHub Actions matrix CI (tests + retrieval eval) |
+
+## Live market data
+
+By default the stream runs on the offline simulator. Set `FINSIGHT_FEED` to run the same detection, storage and dashboard on real trades:
+
+| `FINSIGHT_FEED` | Source | Key | Symbols (override with) |
+|---|---|---|---|
+| `simulator` (default) | Geometric Brownian motion with injected shocks | none | `FINSIGHT_SYMBOLS` |
+| `coinbase` | Coinbase Exchange public `matches` channel, crypto trades 24/7 | none | `FINSIGHT_COINBASE_PRODUCTS` (default `BTC-USD,ETH-USD,SOL-USD,XRP-USD,DOGE-USD`) |
+| `finnhub` | Finnhub trades WebSocket, US stocks during market hours | `FINNHUB_API_KEY` (free tier) | `FINSIGHT_FINNHUB_SYMBOLS` (default `AAPL,MSFT,NVDA,TSLA,AMZN`) |
+
+```bash
+FINSIGHT_FEED=coinbase python -m finsight.cli serve
+```
+
+For Coinbase, tick volume is the trade's notional value in USD (price × size) because crypto sizes are fractional. For Finnhub it is the share count. Both feeds reconnect with exponential backoff. `/api/stats` reports `last_tick_age_sec`, and the dashboard warns when no trade has arrived for two minutes, which is normal for stocks outside US market hours. Live ticks carry no injected ground truth, so the injected-shock detection test covers the simulator only. The bundled filings are synthetic and tagged to the simulator symbols, so anomaly explanations on live symbols return no matching filings unless you ingest your own.
 
 ## Kafka mode (optional)
 
