@@ -1,0 +1,16 @@
+*
+!Dockerfile
+!README.md
+!pyproject.toml
+!finsight/
+!finsight/**
+!scripts/
+!scripts/**
+!data/
+data/*
+!data/sample_filings/
+!data/sample_filings/**
+**/__pycache__/
+**/*.pyc
+**/.env
+**/*.db*

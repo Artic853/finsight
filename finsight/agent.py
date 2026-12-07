@@ -20,12 +20,12 @@ def _query_for(anomaly: Anomaly) -> str:
 
 
 def explain_anomaly(anomaly: Anomaly, retriever: Retriever) -> llm.GroundedAnswer:
-    retrieved = retriever.retrieve(_query_for(anomaly), k=config.TOP_K)
-    # prefer chunks tagged with the anomaly's symbol when available
-    tagged = [r for r in retrieved if r.chunk.get("symbol") == anomaly.symbol]
-    if tagged:
-        retrieved = tagged + [r for r in retrieved if r not in tagged]
-        retrieved = retrieved[: config.TOP_K]
+    retrieved = retriever.retrieve(_query_for(anomaly), k=config.TOP_K,
+                                   symbol=anomaly.symbol)
+    if not retrieved:
+        return llm.GroundedAnswer(
+            text=f"No matching filing evidence for {anomaly.symbol}.", grounded=False
+        )
 
     detail = (
         f"{anomaly.kind.replace('_', ' ')} on {anomaly.symbol}: "
