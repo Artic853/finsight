@@ -90,11 +90,15 @@ python -m finsight.cli stream --kafka
 
 Any producer publishing the `Tick` JSON schema to `finsight.ticks` works.
 
-## Measured results (this machine, Windows 11 / Python 3.12)
+## Reproducible results
 
-- **Throughput**: `python -m finsight.cli bench` → **~50–62k ticks/sec** through detection + storage (200k ticks, WAL-mode SQLite, batched writes)
-- **Retrieval accuracy at scale**: on a 54-document corpus (50 generated + 4 samples), BM25 + MMR scores **recall@1 70.5% / recall@3 86.9% / recall@5 95.1%, MRR 0.80** over 61 synthetic queries (`python scripts/generate_corpus.py && python -m finsight.cli ingest data/generated_corpus && python -m finsight.cli eval`)
-- **Tests**: run `python -m pytest -q` (CI runs them on Ubuntu + Windows, Python 3.11/3.12)
+The [Ubuntu Python 3.12 CI run](https://github.com/Artic853/finsight/actions/runs/47768111489) passed 27 tests. On 50 synthetic queries derived from generated documents, BM25 with MMR retrieved the source chunk for 72% at rank one, 94% within three and 98% within five. Mean reciprocal rank was 0.823. These measure retrieval on a controlled corpus. They do not measure answer accuracy or real-market performance.
+
+Reproduce on a clean database with `python scripts/generate_corpus.py --count 50`, `python -m finsight.cli ingest data/generated_corpus` and `python -m finsight.cli eval --sample 150`. The sample limit is an upper bound. For a separate local throughput measurement use `python -m finsight.cli bench --ticks 200000`. This unthrottled benchmark includes simulated tick generation, detection and batched SQLite writes, excluding network and model calls.
+
+## Install from CI
+
+Download the **finsight-local-demo** artifact from a successful [Actions run](https://github.com/Artic853/finsight/actions), extract it and in a fresh virtual environment run `python -m pip install dist/finsight-0.2.0-py3-none-any.whl`, then `finsight ingest data/sample_filings` and `finsight serve`.
 
 ## Tests
 

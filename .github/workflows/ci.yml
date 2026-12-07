@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -26,3 +29,45 @@ jobs:
           python scripts/generate_corpus.py --count 50
           python -m finsight.cli ingest data/generated_corpus
           python -m finsight.cli eval --sample 150
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and check the wheel outside the checkout
+        run: |
+          python -m pip wheel --no-deps . -w dist
+          python -m pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          python -c "from finsight.server.app import dashboard; assert 'FinSight' in dashboard()"
+          finsight --help
+      - name: Boot the container and query the sample data
+        run: |
+          docker build -t finsight:check .
+          docker run -d --name demo -p 127.0.0.1:8000:8000 finsight:check
+          trap 'docker logs demo; docker rm -f demo' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/healthz
+          python - <<'PY'
+          import json
+          from urllib.request import Request, urlopen
+          base = "http://127.0.0.1:8000"
+          assert "FinSight" in urlopen(base, timeout=10).read().decode()
+          assert len(json.load(urlopen(base + "/api/documents", timeout=10))) == 4
+          req = Request(base + "/api/ask", data=b'{"question":"ACME net interest margin"}',
+                        headers={"Content-Type":"application/json"})
+          result = json.load(urlopen(req, timeout=20))
+          assert "acme" in result["citations"][0]["doc_title"].lower()
+          assert result["grounded"] is False
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finsight-local-demo
+          path: |
+            dist/*.whl
+            data/sample_filings/*.txt
+            README.md
+          if-no-files-found: error
