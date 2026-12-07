@@ -76,7 +76,8 @@ class AnomalyDetector:
                  return_z: float = config.RETURN_Z_THRESHOLD,
                  volume_z: float = config.VOLUME_Z_THRESHOLD,
                  min_history: int = 30,
-                 cooldown_sec: float = 2.0):
+                 cooldown_sec: float = 2.0,
+                 min_move_pct: float = config.MIN_MOVE_PCT):
         self.window = window
         self.return_z = return_z
         self.volume_z = volume_z
@@ -85,6 +86,8 @@ class AnomalyDetector:
         # absorbs it (the spike, then the reversion). Suppress repeats of the
         # same (symbol, kind) within the cooldown so one event = one alert.
         self.cooldown_sec = cooldown_sec
+        # Ignore statistically unusual but economically tiny moves.
+        self.min_move = min_move_pct / 100
         self._last_alert: dict[tuple[str, str], float] = {}
         self.last_price: dict[str, float] = {}
         self.returns: dict[str, _RollingWindow] = {}
@@ -114,7 +117,8 @@ class AnomalyDetector:
             ret = (tick.price - prev) / prev
             if len(rw) >= self.min_history:
                 z = rw.zscore(ret)
-                if abs(z) >= self.return_z and self._cooled(tick.symbol, "price_spike", tick.ts):
+                if (abs(z) >= self.return_z and abs(ret) >= self.min_move
+                        and self._cooled(tick.symbol, "price_spike", tick.ts)):
                     anomalies.append(Anomaly(
                         symbol=tick.symbol, ts=tick.ts, kind="price_spike",
                         value=round(ret * 100, 4), zscore=round(z, 2), price=tick.price,

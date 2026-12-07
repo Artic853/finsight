@@ -11,6 +11,7 @@ from typing import AsyncIterator, Awaitable, Callable
 
 from finsight import config
 from finsight.stream.anomaly import Anomaly, AnomalyDetector
+from finsight.stream.bars import BarAggregator
 from finsight.stream.producer import MarketSimulator, Tick
 from finsight.stream.storage import TickStore
 
@@ -46,10 +47,14 @@ def default_ticks(feed: str | None = None) -> AsyncIterator[Tick]:
 class StreamEngine:
     def __init__(self, store: TickStore | None = None,
                  detector: AnomalyDetector | None = None,
-                 on_anomaly: AlertCallback | None = None):
+                 on_anomaly: AlertCallback | None = None,
+                 bar_seconds: float | None = None):
         self.store = store or TickStore()
         self.detector = detector or AnomalyDetector()
         self.on_anomaly = on_anomaly
+        bar_seconds = config.BAR_SECONDS if bar_seconds is None else bar_seconds
+        # Trades are still stored one by one for the chart; detection runs on bars.
+        self.bars = BarAggregator(bar_seconds) if bar_seconds > 0 else None
         self.ticks_processed = 0
         self.anomalies_found = 0
         self.started_at: float | None = None
@@ -79,7 +84,8 @@ class StreamEngine:
             self.ticks_processed += 1
             self.last_tick_at = time.time()
             self.store.add_tick(tick)
-            for anomaly in self.detector.process(tick):
+            observations = self.bars.add(tick) if self.bars else [tick]
+            for anomaly in (a for obs in observations for a in self.detector.process(obs)):
                 self.anomalies_found += 1
                 self.store.add_anomaly(anomaly)
                 if self.on_anomaly:
@@ -97,4 +103,5 @@ class StreamEngine:
             "uptime_sec": round(time.time() - self.started_at, 1) if self.started_at else 0,
             "last_tick_age_sec": (round(time.time() - self.last_tick_at, 1)
                                   if self.last_tick_at else None),
+            "detection": f"{self.bars.seconds:g}s bars" if self.bars else "per tick",
         }

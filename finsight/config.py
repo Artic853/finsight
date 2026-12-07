@@ -55,6 +55,14 @@ if FEED not in FEED_LABELS:
     raise ValueError(f"FINSIGHT_FEED must be one of {sorted(FEED_LABELS)}, got {FEED!r}")
 
 
+# Live feeds detect on fixed time bars instead of individual trades (see
+# stream/bars.py) and ignore bar moves smaller than MIN_MOVE_PCT percent even
+# when their z-score is high. The simulator keeps per-tick detection.
+_LIVE = FEED != "simulator"
+BAR_SECONDS = float(os.getenv("FINSIGHT_BAR_SECONDS", "5" if _LIVE else "0"))
+MIN_MOVE_PCT = float(os.getenv("FINSIGHT_MIN_MOVE_PCT", "0.1" if _LIVE else "0"))
+
+
 def feed_symbols(feed: str | None = None) -> list[str]:
     feed = feed or FEED
     return {"coinbase": COINBASE_PRODUCTS, "finnhub": FINNHUB_SYMBOLS}.get(feed, SYMBOLS)
