@@ -8,7 +8,10 @@ import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("FINSIGHT_DATA_DIR", PROJECT_ROOT / "data"))
+# Preserve existing source checkouts. Installed wheels may live in a read-only directory.
+_DEFAULT_DATA = (PROJECT_ROOT / "data" if (PROJECT_ROOT / "data" / "sample_filings").is_dir()
+                 else Path.home() / ".finsight")
+DATA_DIR = Path(os.getenv("FINSIGHT_DATA_DIR", _DEFAULT_DATA))
 DB_PATH = Path(os.getenv("FINSIGHT_DB", DATA_DIR / "finsight.db"))
 
 # --- LLM ---

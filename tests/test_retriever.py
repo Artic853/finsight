@@ -24,7 +24,7 @@ def test_bm25_ranks_relevant_doc_first():
     assert scores.index(max(scores)) == 0
 
 
-def test_retriever_returns_top_k(monkeypatch):
+def test_retriever_excludes_zero_score_padding(monkeypatch):
     monkeypatch.setattr("finsight.rag.retriever._try_dense_encoder", lambda: None)
     r = Retriever(_chunks([
         "capital adequacy ratio stood at 17.4 percent under basel three",
@@ -33,9 +33,9 @@ def test_retriever_returns_top_k(monkeypatch):
         "cloud revenue grew twelve percent year over year",
     ]))
     results = r.retrieve("capital adequacy basel", k=2)
-    assert len(results) == 2
+    assert len(results) == 1
     assert results[0].chunk["id"] == 0
-    assert results[0].score >= results[1].score
+    assert results[0].score > 0
 
 
 def test_empty_corpus():

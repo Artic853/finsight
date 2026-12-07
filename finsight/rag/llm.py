@@ -63,7 +63,7 @@ def _collect(response, retrieved: list[RetrievedChunk]) -> GroundedAnswer:
             continue
         parts.append(block.text)
         for c in getattr(block, "citations", None) or []:
-            key = (c.document_index, c.cited_text[:80])
+            key = (c.document_index, c.cited_text)
             if key not in seen:
                 seen[key] = len(citations) + 1
                 title = (
@@ -75,7 +75,7 @@ def _collect(response, retrieved: list[RetrievedChunk]) -> GroundedAnswer:
                 )
             parts.append(f"[{seen[key]}]")
     return GroundedAnswer(
-        text="".join(parts).strip(), citations=citations, grounded=True, model=response.model
+        text="".join(parts).strip(), citations=citations, grounded=bool(citations), model=response.model
     )
 
 
@@ -94,7 +94,7 @@ def _extractive_fallback(query: str, retrieved: list[RetrievedChunk], reason: st
 
 def _run(prompt_text: str, retrieved: list[RetrievedChunk], query: str) -> GroundedAnswer:
     if not retrieved:
-        return GroundedAnswer(text="No documents ingested yet — nothing to answer from.", grounded=False)
+        return GroundedAnswer(text="No matching passages found. Check the question or ingest relevant filings.", grounded=False)
     try:
         client = _client()
         content = _document_blocks(retrieved) + [{"type": "text", "text": prompt_text}]
@@ -107,7 +107,10 @@ def _run(prompt_text: str, retrieved: list[RetrievedChunk], query: str) -> Groun
             response = stream.get_final_message()
         if response.stop_reason == "refusal":
             return _extractive_fallback(query, retrieved, "request was declined")
-        return _collect(response, retrieved)
+        answer = _collect(response, retrieved)
+        if not answer.citations:
+            return _extractive_fallback(query, retrieved, "response had no citations")
+        return answer
     except ImportError:
         return _extractive_fallback(query, retrieved, "anthropic SDK not installed")
     except Exception as e:  # auth errors, network, etc. — degrade, don't crash

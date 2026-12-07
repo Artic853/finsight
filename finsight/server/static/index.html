@@ -42,7 +42,9 @@
   #answer { white-space: pre-wrap; margin-top: 12px; font-size: 13px;
             max-height: 320px; overflow-y: auto; color: #cfd6e0; }
   .row { display: flex; gap: 8px; margin-bottom: 8px; }
-  .row input { flex: 1; }
+  .row input { flex: 1; min-width: 0; }
+  .panel { min-width: 0; overflow-x: auto; }
+  #status { color: var(--warn); margin-bottom: 8px; }
   .explain-btn { font-size: 12px; padding: 3px 8px; }
   #explanation { white-space: pre-wrap; font-size: 12.5px; color: #cfd6e0;
                  margin-top: 10px; max-height: 220px; overflow-y: auto; }
@@ -50,8 +52,9 @@
 </head>
 <body>
 <h1>FinSight</h1>
-<div class="sub">RAG-grounded research &middot; real-time tick stream &middot; anomaly detection</div>
+<div class="sub">Simulated market data &middot; Filing research &middot; Anomaly detection</div>
 
+<div role="status" id="status">Connecting to simulator…</div>
 <div class="stats panel" id="stats"></div>
 
 <div class="grid">
@@ -63,10 +66,10 @@
   <div class="panel">
     <h2>Ask the filings</h2>
     <div class="row">
-      <input id="question" placeholder="e.g. What was ACME's net interest margin?">
+      <input id="question" aria-label="Ask a question about the filings" maxlength="2000" placeholder="e.g. What was ACME's net interest margin?">
       <button onclick="ask()">Ask</button>
     </div>
-    <div id="answer"></div>
+    <div id="answer" role="status"></div>
   </div>
 </div>
 
@@ -76,7 +79,7 @@
     <thead><tr><th>Time</th><th>Symbol</th><th>Kind</th><th>Severity</th><th>Value</th><th>z-score</th><th>Price</th><th></th></tr></thead>
     <tbody id="anomalies"></tbody>
   </table>
-  <div id="explanation"></div>
+  <div id="explanation" role="status"></div>
 </div>
 
 <script>
@@ -84,20 +87,30 @@ const $ = id => document.getElementById(id);
 let currentSymbol = null;
 let latestAnomalies = [];
 
-async function j(url, opts) { const r = await fetch(url, opts); return r.json(); }
+function escapeText(value) {
+  const span = document.createElement('span');
+  span.textContent = String(value);
+  return span.innerHTML;
+}
+async function j(url, opts) {
+  const r = await fetch(url, {signal: AbortSignal.timeout(opts ? 90000 : 8000), ...opts});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
 
 async function refreshStats() {
   const s = await j('/api/stats');
+  $('status').textContent = s.running ? '' : 'The simulator stopped. Restart the service.';
   $('stats').innerHTML = [
     ['Ticks processed', s.ticks_processed.toLocaleString()],
     ['Throughput', s.throughput_per_sec.toLocaleString() + ' /s'],
     ['Anomalies', s.anomalies_found],
     ['Uptime', s.uptime_sec + 's'],
     ['Retrieval', s.retrieval_mode],
-  ].map(([l, v]) => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('');
+  ].map(([l, v]) => `<div class="stat"><div class="v">${escapeText(v)}</div><div class="l">${l}</div></div>`).join('');
   if (!currentSymbol) {
     currentSymbol = s.symbols[0];
-    $('symbol').innerHTML = s.symbols.map(x => `<option>${x}</option>`).join('');
+    $('symbol').innerHTML = s.symbols.map(x => `<option>${escapeText(x)}</option>`).join('');
     $('symbol').onchange = () => { currentSymbol = $('symbol').value; };
   }
 }
@@ -143,16 +156,18 @@ function drawChart(ticks) {
 
 async function refreshChart() {
   if (!currentSymbol) return;
-  drawChart(await j('/api/ticks/' + currentSymbol));
+  drawChart(await j('/api/ticks/' + encodeURIComponent(currentSymbol)));
 }
 
 async function refreshAnomalies() {
-  const rows = await j('/api/anomalies');
+  const rows = (await j('/api/anomalies')).filter(a =>
+    Number.isSafeInteger(a.id) && ['price_spike', 'volume_spike'].includes(a.kind)
+    && ['medium', 'high', 'critical'].includes(a.severity));
   latestAnomalies = rows;
   $('anomalies').innerHTML = rows.map(a => `
     <tr>
       <td>${new Date(a.ts * 1000).toLocaleTimeString()}</td>
-      <td>${a.symbol}</td>
+      <td>${escapeText(a.symbol)}</td>
       <td class="kind-${a.kind}">${a.kind.replace('_', ' ')}</td>
       <td><span class="sev sev-${a.severity || 'medium'}">${a.severity || 'medium'}</span></td>
       <td>${a.kind === 'price_spike' ? a.value.toFixed(3) + '%' : a.value.toLocaleString()}</td>
@@ -163,12 +178,26 @@ async function refreshAnomalies() {
 }
 
 async function explain(id) {
+  try { await showExplanation(id); }
+  catch { $('explanation').textContent = 'Explanation unavailable. Try again.'; }
+}
+
+async function showExplanation(id) {
   $('explanation').textContent = 'Retrieving filing context and generating explanation…';
   const r = await j(`/api/anomalies/${id}/explain`, { method: 'POST' });
   $('explanation').textContent = r.explanation;
 }
 
 async function ask() {
+  const input = $('question');
+  if (input.disabled) return;
+  input.disabled = true;
+  try { await submitQuestion(); }
+  catch { $('answer').textContent = 'Could not retrieve passages. Check the service and retry.'; }
+  finally { input.disabled = false; }
+}
+
+async function submitQuestion() {
   const q = $('question').value.trim();
   if (!q) return;
   $('answer').textContent = 'Retrieving and answering…';
@@ -185,10 +214,18 @@ async function ask() {
 }
 $('question').addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
 
-refreshStats(); refreshAnomalies();
-setInterval(refreshStats, 2000);
-setInterval(refreshChart, 1000);
-setInterval(refreshAnomalies, 3000);
+async function refresh() {
+  try {
+    await refreshStats();
+    await refreshAnomalies();
+    await refreshChart();
+  } catch {
+    $('status').textContent = 'Connection lost. Displayed values may be stale. Retrying…';
+  } finally {
+    setTimeout(refresh, 1500);
+  }
+}
+refresh();
 </script>
 </body>
 </html>

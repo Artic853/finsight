@@ -2,7 +2,7 @@
 
 **LLM-powered financial research + real-time market anomaly detection, in one platform.**
 
-FinSight combines two production-style systems that banks actually run:
+Use the included synthetic filings and simulator to test both pipelines locally.
 
 1. **RAG research pipeline** — ingest earnings reports and central-bank policy statements (PDF/TXT/MD), chunk them, retrieve with hybrid BM25 + dense embeddings, and get **citation-grounded** answers and summaries from Claude. Citations come from the Anthropic citations API (real quoted spans, not model-invented references).
 2. **Streaming market pipeline** — a tick feed (simulator by default, Kafka/Redpanda pluggable) flowing through online rolling z-score anomaly detection into SQLite, with live alerts.
@@ -32,15 +32,21 @@ Plus: a **retrieval-accuracy eval harness** (recall@k / MRR over synthetic queri
 
 ## Quick start
 
+Use Python 3.11+ in a fresh virtual environment. From a new terminal run
+
 ```bash
+git clone https://github.com/Artic853/finsight.git
 cd finsight
-pip install -r requirements.txt
-
-# optional — enables Claude answers (otherwise extractive fallback is used)
-set ANTHROPIC_API_KEY=sk-ant-...        # Windows;  export on macOS/Linux
-
-python scripts/demo.py                  # full end-to-end demo
+python -m pip install ".[dev]"
+python -m finsight.cli ingest data/sample_filings
+python -m finsight.cli serve
 ```
+
+Open [the dashboard](http://127.0.0.1:8000) and ask **What was ACME's net interest margin?** With no API key the service returns excerpts. An alert searches only filings tagged with its symbol. In BM25 mode a query with no matching terms returns no passages. Dense retrieval uses similarity and can still return weak matches. Restart after ingesting documents to refresh the index.
+
+**Local operation.** Check [stream health](http://127.0.0.1:8000/healthz) for a running simulator and indexed chunk count. A stopped task returns 503. The simulator writes continuously. Monitor disk usage and use a dedicated `FINSIGHT_DATA_DIR` when you need persistent storage. An installed wheel defaults to `~/.finsight`. A source checkout uses its data folder.
+
+**Container demo.** Run `docker build -t finsight .` then `docker run --rm -p 127.0.0.1:8000:8000 finsight`. The image includes sample filings. This is a single-user research demo without authentication, quota enforcement or automatic data retention. Keep it on localhost. Setting `ANTHROPIC_API_KEY` enables external requests that may send excerpts to a provider and incur charges.
 
 ### CLI
 
@@ -88,7 +94,7 @@ Any producer publishing the `Tick` JSON schema to `finsight.ticks` works.
 
 - **Throughput**: `python -m finsight.cli bench` → **~50–62k ticks/sec** through detection + storage (200k ticks, WAL-mode SQLite, batched writes)
 - **Retrieval accuracy at scale**: on a 54-document corpus (50 generated + 4 samples), BM25 + MMR scores **recall@1 70.5% / recall@3 86.9% / recall@5 95.1%, MRR 0.80** over 61 synthetic queries (`python scripts/generate_corpus.py && python -m finsight.cli ingest data/generated_corpus && python -m finsight.cli eval`)
-- **Tests**: 21/21 passing (CI runs them on Ubuntu + Windows, Python 3.11/3.12)
+- **Tests**: run `python -m pytest -q` (CI runs them on Ubuntu + Windows, Python 3.11/3.12)
 
 ## Tests
 

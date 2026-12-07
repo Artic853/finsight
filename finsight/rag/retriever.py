@@ -75,15 +75,6 @@ def _jaccard(a: set, b: set) -> float:
     return len(a & b) / len(a | b)
 
 
-def _normalize(scores: list[float]) -> list[float]:
-    if not scores:
-        return scores
-    lo, hi = min(scores), max(scores)
-    if hi - lo < 1e-12:
-        return [0.0] * len(scores)
-    return [(s - lo) / (hi - lo) for s in scores]
-
-
 class Retriever:
     """Builds an in-memory index over the chunk corpus.
 
@@ -105,26 +96,36 @@ class Retriever:
         return "hybrid (BM25 + dense)" if self.embeddings is not None else "BM25"
 
     def retrieve(self, query: str, k: int = config.TOP_K,
-                 mmr_lambda: float = config.MMR_LAMBDA) -> list[RetrievedChunk]:
+                 mmr_lambda: float = config.MMR_LAMBDA, *,
+                 symbol: str | None = None) -> list[RetrievedChunk]:
         """Score with BM25 (+dense if available), then MMR-diversify the top-k.
 
         MMR (maximal marginal relevance) penalises candidates that are highly
         similar to already-selected chunks, so the context window isn't wasted
         on near-duplicates from templated filings.
         """
-        if not self.chunks:
+        tokens = tokenize(query)
+        if not tokens or k <= 0:
             return []
-        lexical = _normalize(self.bm25.scores(tokenize(query)))
+        # Scope *before* top-k, even if another company dominates the index.
+        allowed = [i for i, c in enumerate(self.chunks)
+                   if symbol is None or c.get("symbol") == symbol]
+        if not allowed:
+            return []
+        raw = self.bm25.scores(tokens)
+        best_score = max(raw[i] for i in allowed)
+        lexical = [s / best_score if best_score else 0.0 for s in raw]
         if self.embeddings is not None:
             q = self.encoder.encode([query], normalize_embeddings=True)[0]
-            dense = _normalize([float(q @ e) for e in self.embeddings])
+            dense = [max(0.0, float(q @ e)) for e in self.embeddings]
             w = config.DENSE_WEIGHT
             combined = [(1 - w) * l + w * d for l, d in zip(lexical, dense)]
         else:
             combined = lexical
 
         # MMR over a candidate pool larger than k
-        pool = sorted(range(len(combined)), key=lambda i: combined[i], reverse=True)[: max(k * 4, k)]
+        pool = sorted((i for i in allowed if combined[i] > 0),
+                      key=combined.__getitem__, reverse=True)[:k * 4]
         token_sets = {i: set(tokenize(self.chunks[i]["text"])) for i in pool}
         selected: list[int] = []
         while pool and len(selected) < k:
